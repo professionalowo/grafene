@@ -1,3 +1,4 @@
+use compact_str::CompactString;
 use serde::{Deserialize, Deserializer, de::Visitor};
 use serde_json::value::RawValue;
 use std::{
@@ -72,7 +73,7 @@ pub(super) struct Labels<'a>(#[serde(borrow)] BTreeMap<Text<'a>, Text<'a>>);
 
 impl Labels<'_> {
     pub(super) fn fill(&self, template: &str) -> Arc<str> {
-        let mut out = String::new();
+        let mut out = CompactString::default();
         let mut rest = template;
         while let Some((text, tail)) = rest.split_once("{{")
             && let Some((key, tail)) = tail.split_once("}}")
