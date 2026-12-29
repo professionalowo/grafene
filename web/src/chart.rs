@@ -115,6 +115,13 @@ fn swatch(color: u8, area: bool) -> impl IntoView {
     view! { <i class=if area { "swatch area" } else { "swatch" } style=format!("background: var(--c{color})")></i> }
 }
 
+/// Finger statt Maus? Klicks und Kontextmenues sind im Browser ebenfalls Zeigerereignisse
+pub fn is_touch(event: &web_sys::MouseEvent) -> bool {
+    event
+        .dyn_ref::<web_sys::PointerEvent>()
+        .is_some_and(|e| e.pointer_type() == "touch")
+}
+
 /// Diagramm mit Legende. `only` sind die Namen der gezeigten Kurven, leer zeigt alle
 #[component]
 pub fn Chart(
@@ -171,7 +178,11 @@ pub fn Chart(
             view! {
                 <button aria-pressed=move || active().to_string()
                     title="Nur diese Kurve zeigen, mit Strg mehrere wählen"
-                    on:click=move |e| click(&name, e.ctrl_key() || e.meta_key() || e.shift_key())>
+                    on:click=move |e| {
+                        // Ohne Tastatur: der erste Tipp waehlt eine Kurve, weitere kommen dazu
+                        let more = is_touch(&e) && shown.with_untracked(|s| !s.is_empty());
+                        click(&name, more || e.ctrl_key() || e.meta_key() || e.shift_key());
+                    }>
                     {swatch(s.color, panel.stacked)}{s.name.clone()}<b>{current}</b>
                 </button>
             }
@@ -239,9 +250,7 @@ fn Lines(
     let find = move |e: &web_sys::MouseEvent| {
         choose?;
         // Beim Tippen geht das Ablesen vor, dort waehlt man ueber die Legende
-        if let Some(pointer) = e.dyn_ref::<web_sys::PointerEvent>()
-            && pointer.pointer_type() == "touch"
-        {
+        if is_touch(e) {
             return None;
         }
         let plot = e.current_target()?.dyn_into::<web_sys::Element>().ok()?;
@@ -335,7 +344,8 @@ fn Lines(
     };
 
     view! {
-        <div class="chart">
+        // Langes Druecken liest Werte ab und soll nicht das Menue des Panels oeffnen
+        <div class="chart" on:contextmenu=move |e| if is_touch(&e) { e.prevent_default(); e.stop_propagation() }>
             <div class="yaxis">
                 <div class="size">{widest}</div>
                 {labels.iter().map(|(p, text)| view! { <span style=format!("bottom: {p:.2}%")>{text.clone()}</span> }).collect_view()}
@@ -343,7 +353,8 @@ fn Lines(
             <div class="plot" class:pick=move || near.with(Option::is_some) on:click=pick tabindex="0" role="img"
                 aria-label=format!("{}, Pfeiltasten zeigen einzelne Werte", panel.title)
                 on:pointermove=point on:pointerdown=point
-                on:pointerleave=move |_| { hover.set(None); near.set(None) } on:blur=move |_| hover.set(None) on:keydown=key>
+                on:pointerleave=move |e| { near.set(None); if !is_touch(&e) { hover.set(None) } }
+                on:pointercancel=move |_| hover.set(None) on:blur=move |_| hover.set(None) on:keydown=key>
                 {labels.iter().map(|(p, _)| view! { <div class="gridline" style=format!("bottom: {p:.2}%")></div> }).collect_view()}
                 <Plot curves line_width=2.0 />
                 {time_labels(grid).into_iter().map(|(p, text)| view! {

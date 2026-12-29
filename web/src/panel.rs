@@ -4,7 +4,8 @@ use crate::{
     title::{Page, Title, hint, open_menu},
 };
 use grafene_shared::{Kind, Level, Panel, Target, format::format};
-use leptos::prelude::*;
+use leptos::{ev, html, prelude::*};
+use wasm_bindgen::JsCast;
 
 fn class(level: Option<Level>) -> &'static str {
     match level {
@@ -57,9 +58,25 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     let table = RwSignal::new(false);
     let menu = RwSignal::new(None);
     let is_chart = head.kind == Kind::Chart;
+    let article = NodeRef::<html::Article>::new();
+    if is_chart {
+        // Nach dem Antippen bleiben die Werte stehen, bis man woanders hintippt
+        let outside = window_event_listener(ev::pointerdown, move |e| {
+            let target = e
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+            let plot = target.and_then(|t| t.closest(".plot").ok().flatten());
+            let article = article.get_untracked();
+            let inside = article.is_some_and(|a| a.contains(plot.as_deref()));
+            if (plot.is_none() || !inside) && hover.get_untracked().is_some() {
+                hover.set(None);
+            }
+        });
+        on_cleanup(move || outside.remove());
+    }
 
     view! {
-        <article class=format!("panel {:?}", head.kind) on:contextmenu=open_menu(page, menu)
+        <article node_ref=article class=format!("panel {:?}", head.kind) on:contextmenu=open_menu(page, menu)
             style=format!("grid-column: span {}; min-height: {}px", head.w, u32::from(head.h) * 32)>
             <div class="head">
                 <Title page uid=page.uid() target=Target::Panel { row, index } title saved menu>

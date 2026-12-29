@@ -152,6 +152,7 @@ pub fn Title(
             {children()}
             {move || menu.get().map(|(x, y)| view! {
                 <div class="backdrop" on:click=move |_| menu.set(None) on:wheel=move |_| menu.set(None)
+                    on:touchmove=move |_| menu.set(None)
                     on:contextmenu=move |e| { e.prevent_default(); e.stop_propagation(); menu.set(None) }></div>
                 <div class="menu" role="menu" style=format!("left: min({x}px, 100vw - 150px); top: min({y}px, 100vh - 50px)")
                     on:keydown=move |e| if e.key() == "Escape" || e.key() == "Tab" { menu.set(None) }>

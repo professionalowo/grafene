@@ -323,7 +323,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     let menu = RwSignal::new(None);
                     view! {
                         <Title page uid=b.uid target=Target::Dashboard title=b.title saved menu>
-                            <a href=href.clone() aria-current="page" title=hint(page, "Rechtsklick zum Umbenennen") on:contextmenu=open_menu(page, menu)>{title.clone()}</a>
+                            <a href=href.clone() aria-current="page" title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu) on:contextmenu=open_menu(page, menu)>{title.clone()}</a>
                         </Title>
                     }
                     .into_any()
