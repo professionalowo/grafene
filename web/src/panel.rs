@@ -1,7 +1,7 @@
 use crate::{
     chart::{Chart, Sparkline, Table},
     colors::ColorMenu,
-    title::{Page, Title, open_menu},
+    title::{Page, Title, hint, open_menu},
 };
 use grafene_shared::{Kind, Level, Panel, Target, format::format};
 use leptos::prelude::*;
@@ -63,7 +63,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
             style=format!("grid-column: span {}; min-height: {}px", head.w, u32::from(head.h) * 32)>
             <div class="head">
                 <Title page uid=page.uid() target=Target::Panel { row, index } title saved menu>
-                    <h3 tabindex="0">{title}</h3>
+                    <h3 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu)>{title}</h3>
                 </Title>
                 {matches!(head.kind, Kind::Chart | Kind::Stat).then(|| view! { <ColorMenu page row index panel /> })}
                 {(!head.desc.is_empty()).then(|| view! {

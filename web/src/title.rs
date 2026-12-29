@@ -65,6 +65,12 @@ pub fn open_menu(page: Page, menu: MenuAt) -> impl Fn(ev::MouseEvent) + Copy + '
     }
 }
 
+/// Hinweis beim Ueberfahren, nur wenn sich etwas umbenennen laesst
+pub fn hint(page: Page, text: &'static str) -> impl Fn() -> Option<&'static str> + Copy + 'static {
+    let editable = page.editable();
+    move || editable.get().then_some(text)
+}
+
 /// Ueberschrift (children), die sich ueber das Kontextmenue umbenennen laesst. Gespeichert wird
 /// in dashboards.toml. Wo man dafuer klicken kann, legt der Aufrufer mit `open_menu` fest
 #[component]

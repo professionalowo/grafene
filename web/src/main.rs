@@ -8,7 +8,7 @@ use gloo_net::http::{Request, Response};
 use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, Login, RANGES, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
 use std::time::Duration;
-use title::{Page, Title, open_menu};
+use title::{Page, Title, hint, open_menu};
 use wasm_bindgen::{JsCast, prelude::Closure};
 
 /// Abstaende der Aktualisierung in Sekunden, 0 = nur von Hand
@@ -323,7 +323,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     let menu = RwSignal::new(None);
                     view! {
                         <Title page uid=b.uid target=Target::Dashboard title=b.title saved menu>
-                            <a href=href.clone() aria-current="page" on:contextmenu=open_menu(page, menu)>{title.clone()}</a>
+                            <a href=href.clone() aria-current="page" title=hint(page, "Rechtsklick zum Umbenennen") on:contextmenu=open_menu(page, menu)>{title.clone()}</a>
                         </Title>
                     }
                     .into_any()
@@ -385,7 +385,7 @@ fn SectionTitle(page: Page, row: usize) -> impl IntoView {
     view! {
         <div class="section" on:contextmenu=open_menu(page, menu)>
             <Title page uid=page.uid() target=Target::Row(row) title saved menu>
-                <h2 tabindex="0">{title}</h2>
+                <h2 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu)>{title}</h2>
             </Title>
         </div>
     }
