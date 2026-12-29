@@ -135,7 +135,7 @@ fn grid(now: i64, range: u32) -> Grid {
 }
 
 #[derive(Debug)]
-pub enum PrometheusError {
+enum PrometheusError {
     Unreachable,
     Unexpected,
     Empty,
