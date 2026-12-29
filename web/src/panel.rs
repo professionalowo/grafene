@@ -53,6 +53,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     });
     let head = panel.get_untracked();
     let hover = RwSignal::new(None::<usize>);
+    let only = RwSignal::new(vec![]);
     let table = RwSignal::new(false);
     let is_chart = head.kind == Kind::Chart;
 
@@ -92,7 +93,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
                     Kind::Gauge => gauge(p).into_any(),
                     Kind::Bars => bars(p).into_any(),
                     Kind::Chart if table.get() => view! { <Table panel=p grid=grid.get() /> }.into_any(),
-                    Kind::Chart => view! { <Chart panel=p grid=grid.get() hover /> }.into_any(),
+                    Kind::Chart => view! { <Chart panel=p grid=grid.get() hover only /> }.into_any(),
                 }
             }}
         </article>

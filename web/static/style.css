@@ -112,8 +112,10 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .bar { height: 12px; } .bar div { height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--c1); }
 .bar .Warn { background: var(--warn); } .bar .Critical { background: var(--critical); }
 
-.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; font-size: 12px; color: var(--ink2); }
-.legend span, .tip .key { display: inline-flex; align-items: center; gap: 5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 6px 0 0 -4px; font-size: 12px; color: var(--ink2); }
+.legend button, .tip .key { display: inline-flex; align-items: center; gap: 5px; }
+.legend button { padding: 0 4px; border: 0; border-radius: 4px; }
+.legend button[aria-pressed=false] { opacity: .4; }
 .legend b { color: var(--ink); font-weight: 600; }
 .swatch { flex: none; width: 12px; height: 3px; border-radius: 2px; }
 .swatch.area { height: 10px; }

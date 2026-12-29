@@ -115,8 +115,83 @@ fn swatch(color: u8, area: bool) -> impl IntoView {
     view! { <i class=if area { "swatch area" } else { "swatch" } style=format!("background: var(--c{color})")></i> }
 }
 
+/// Diagramm mit Legende. `only` sind die Namen der gezeigten Kurven, leer zeigt alle
 #[component]
-pub fn Chart(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl IntoView {
+pub fn Chart(
+    panel: Panel,
+    grid: Grid,
+    hover: RwSignal<Option<usize>>,
+    only: RwSignal<Vec<String>>,
+) -> impl IntoView {
+    let names: Vec<_> = panel.data.series.iter().map(|s| s.name.clone()).collect();
+    let names = StoredValue::new(names);
+    // Eine ausgewaehlte Kurve kann verschwinden, dann bliebe das Diagramm sonst leer
+    let shown = Memo::new(move |_| {
+        let mut shown = only.get();
+        names.with_value(|names| shown.retain(|n| names.contains(n)));
+        shown
+    });
+    let click = move |name: &String, several: bool| {
+        let mut new = shown.get_untracked();
+        if several {
+            if new.is_empty() {
+                new = names.get_value();
+            }
+            if new.contains(name) {
+                new.retain(|n| n != name);
+            } else {
+                new.push(name.clone());
+            }
+            if names.with_value(|names| names.iter().all(|n| new.contains(n))) {
+                new.clear();
+            }
+        } else if new.len() == 1 && new[0] == *name {
+            new.clear();
+        } else {
+            new = vec![name.clone()];
+        }
+        only.set(new);
+    };
+    let legend = (panel.data.series.len() > 1).then(|| {
+        let items = panel.data.series.iter().map(|s| {
+            let current = s
+                .points
+                .iter()
+                .rev()
+                .find_map(|p| *p)
+                .map(|v| format(v, panel.unit, None));
+            let name = s.name.clone();
+            let active = {
+                let name = name.clone();
+                move || shown.with(|s| s.is_empty() || s.contains(&name))
+            };
+            view! {
+                <button aria-pressed=move || active().to_string()
+                    title="Nur diese Kurve zeigen, mit Strg mehrere wählen"
+                    on:click=move |e| click(&name, e.ctrl_key() || e.meta_key() || e.shift_key())>
+                    {swatch(s.color, panel.stacked)}{s.name.clone()}<b>{current}</b>
+                </button>
+            }
+        });
+        view! { <div class="legend">{items.collect_view()}</div> }
+    });
+    let lines = move || {
+        let mut panel = panel.clone();
+        shown.with(|shown| {
+            if !shown.is_empty() {
+                panel.data.series.retain(|s| shown.contains(&s.name));
+            }
+        });
+        view! { <Lines panel grid hover /> }
+    };
+    view! {
+        {lines}
+        {legend}
+    }
+}
+
+#[component]
+fn Lines(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl IntoView {
     let Panel {
         unit,
         stacked,
@@ -158,19 +233,6 @@ pub fn Chart(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl I
         .iter()
         .map(|l| l.1.clone())
         .max_by_key(|l| l.chars().count());
-    let legend = (series.len() > 1).then(|| {
-        let items = series.iter().map(|s| {
-            let current = s
-                .points
-                .iter()
-                .rev()
-                .find_map(|p| *p)
-                .map(|v| format(v, unit, None));
-            view! { <span>{swatch(s.color, stacked)}{s.name.clone()}<b>{current}</b></span> }
-        });
-        view! { <div class="legend">{items.collect_view()}</div> }
-    });
-
     let point = move |e: ev::PointerEvent| {
         let Some(target) = e
             .current_target()
@@ -246,7 +308,6 @@ pub fn Chart(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl I
                 {tip}
             </div>
         </div>
-        {legend}
     }
 }
 
