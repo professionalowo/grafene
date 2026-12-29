@@ -20,7 +20,8 @@ use std::{
     time::Duration,
 };
 use tower_http::{
-    compression::CompressionLayer, services::ServeDir, set_header::SetResponseHeaderLayer,
+    CompressionLevel, compression::CompressionLayer, services::ServeDir,
+    set_header::SetResponseHeaderLayer,
 };
 
 #[derive(Deserialize)]
@@ -89,7 +90,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
         .route("/healthz", get(|| async { "ok" }))
-        .layer(CompressionLayer::new())
+        // Stufe 1 braucht rund ein Siebtel der Rechenzeit und wird nur wenig groesser
+        .layer(CompressionLayer::new().quality(CompressionLevel::Fastest))
         .layer(header(header::CACHE_CONTROL, "no-store"));
     let files = Router::new()
         .fallback_service(ServeDir::new(config.web_dir).precompressed_gzip())
