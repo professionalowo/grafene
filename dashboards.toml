@@ -163,7 +163,7 @@ queries = [
 
 [[dashboard.row.panel]]
 type = "chart"
-title = "Netzwerk (Kabel)"
+title = "Netzwerk"
 unit = "bits_per_sec"
 min = 0
 queries = [
@@ -278,7 +278,7 @@ title = "Verlauf"
 
 [[dashboard.row.panel]]
 type = "chart"
-title = "CPU (100 % = ein Kern)"
+title = "CPU"
 h = 9
 unit = "percent"
 min = 0
@@ -310,7 +310,7 @@ legend = "{{name}}"
 
 [[dashboard.row.panel]]
 type = "chart"
-title = "Auf Platte geschrieben"
+title = "Disk"
 h = 9
 unit = "bytes_per_sec"
 min = 0
@@ -554,9 +554,9 @@ desc = "Mittel der letzten 10 Minuten"
 h = 9
 min = 0
 queries = [
-  { legend = "gesamt", query = 'pihole_queries_last_10min / 10' },
+  { legend = "gesamt", query = 'pihole_queries_last_10min / 10', color = "teal" },
   { legend = "blockiert", color = "red", query = 'pihole_ads_last_10min / 10' },
-  { legend = "davon verschlüsselt", color = "teal", query = 'sum(rate(dnsdist_frontend_queries_total[10m])) * 60' },
+  { legend = "davon verschlüsselt", color = "gray", query = 'sum(rate(dnsdist_frontend_queries_total[10m])) * 60' },
 ]
 
 [[dashboard.row.panel]]
