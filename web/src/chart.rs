@@ -1,5 +1,5 @@
 //! Diagramme: Achsen, Legende und Tooltip als HTML, die Kurven selbst zeichnet plot.rs.
-use crate::plot::{Curve, Plot, Point, hit};
+use crate::plot::{Curve, Plot, Point, Position, Size, hit};
 use grafene_shared::{
     Grid, Panel, Series,
     format::{format, ticks},
@@ -255,11 +255,14 @@ fn Lines(
         }
         let plot = e.current_target()?.dyn_into::<web_sys::Element>().ok()?;
         let rect = plot.get_bounding_client_rect();
-        let at = (
-            (f64::from(e.client_x()) - rect.left()) as f32,
-            (f64::from(e.client_y()) - rect.top()) as f32,
-        );
-        let size = (rect.width() as f32, rect.height() as f32);
+        let at = Position {
+            x: (f64::from(e.client_x()) - rect.left()) as f32,
+            y: (f64::from(e.client_y()) - rect.top()) as f32,
+        };
+        let size = Size {
+            width: rect.width() as f32,
+            height: rect.height() as f32,
+        };
         let index = curves.with_value(|c| hit(c, at, size))?;
         names.get(index).cloned()
     };

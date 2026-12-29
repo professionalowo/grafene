@@ -19,21 +19,35 @@ pub struct Curve {
     pub runs: Vec<Vec<Point>>,
 }
 
-/// Welche Kurve liegt an dieser Stelle? `at` und `size` in CSS-Pixeln, gemessen von oben links.
+/// Stelle im Diagramm in CSS-Pixeln, gemessen von oben links
+#[derive(Clone, Copy)]
+pub struct Position {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Groesse des Diagramms in CSS-Pixeln
+#[derive(Clone, Copy)]
+pub struct Size {
+    pub width: f32,
+    pub height: f32,
+}
+
+/// Welche Kurve liegt an dieser Stelle?
 /// Zuerst zaehlt die naechste Linie, danach die Flaeche, in der die Stelle liegt
-pub fn hit(curves: &[Curve], at: (f32, f32), size: (f32, f32)) -> Option<usize> {
+pub fn hit(curves: &[Curve], at: Position, size: Size) -> Option<usize> {
     const REACH: f32 = 8.0;
     let distance = |a: &Point, z: &Point| {
-        let (ax, ay) = (a.x * size.0 - at.0, a.y * size.1 - at.1);
-        let (dx, dy) = ((z.x - a.x) * size.0, (z.y - a.y) * size.1);
+        let (ax, ay) = (a.x * size.width - at.x, a.y * size.height - at.y);
+        let (dx, dy) = ((z.x - a.x) * size.width, (z.y - a.y) * size.height);
         let along = -(ax * dx + ay * dy) / (dx * dx + dy * dy).max(1e-6);
         let along = along.clamp(0.0, 1.0);
         (ax + dx * along).hypot(ay + dy * along)
     };
     let inside = |a: &Point, z: &Point| {
-        let share = (at.0 / size.0 - a.x) / (z.x - a.x);
-        let mix = |from: f32, to: f32| (from + (to - from) * share) * size.1;
-        (0.0..=1.0).contains(&share) && (mix(a.y, z.y)..=mix(a.floor, z.floor)).contains(&at.1)
+        let share = (at.x / size.width - a.x) / (z.x - a.x);
+        let mix = |from: f32, to: f32| (from + (to - from) * share) * size.height;
+        (0.0..=1.0).contains(&share) && (mix(a.y, z.y)..=mix(a.floor, z.floor)).contains(&at.y)
     };
     // Die letzte Kurve liegt obenauf und gewinnt bei Gleichstand
     let top_down = || curves.iter().enumerate().rev();
