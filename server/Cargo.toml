@@ -14,6 +14,7 @@ getrandom = "0.4"
 reqwest = { version = "0.13", default-features = false, features = ["query"] }
 serde_json = { version = "1", features = ["raw_value"] }
 subtle = "2"
+thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
 toml = "1"
 # Aendert einzelne Werte, ohne Kommentare und Formatierung zu verlieren

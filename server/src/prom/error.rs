@@ -1,24 +1,17 @@
 //! Was bei einer Abfrage schiefgehen kann.
-use std::fmt;
+use thiserror::Error;
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub(super) enum PrometheusError {
     /// Verbindungsproblem, ein neuer Versuch kann helfen
+    #[error("Prometheus nicht erreichbar")]
     Unreachable,
+    #[error("Prometheus antwortet nicht rechtzeitig")]
     Timeout,
+    #[error("Unerwartete Antwort von Prometheus")]
     Unexpected,
+    #[error("Leere Antwort von Prometheus")]
     Empty,
+    #[error("{0}")]
     Query(String),
-}
-
-impl fmt::Display for PrometheusError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Unreachable => "Prometheus nicht erreichbar",
-            Self::Timeout => "Prometheus antwortet nicht rechtzeitig",
-            Self::Unexpected => "Unerwartete Antwort von Prometheus",
-            Self::Empty => "Leere Antwort von Prometheus",
-            Self::Query(message) => message,
-        })
-    }
 }
