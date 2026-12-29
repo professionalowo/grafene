@@ -18,13 +18,13 @@ grafene is a small Prometheus dashboard, all in Rust: axum on the server, Leptos
 
 ## Commands
 
-`server` is the only default member, so plain `cargo test` or `cargo clippy` skips `shared` and `web`.
+`server` is the only default member, so plain `cargo test` or `cargo clippy` skips `shared`, `web` and `minify`.
 
     cargo fmt
-    cargo clippy -p grafene -p grafene-shared --all-targets -- -D warnings
+    cargo clippy -p grafene -p grafene-shared -p grafene-minify --all-targets -- -D warnings
     cargo clippy -p grafene-web --target wasm32-unknown-unknown -- -D warnings
     cargo clippy -p grafene-web --tests -- -D warnings
-    cargo test -p grafene -p grafene-shared
+    cargo test -p grafene -p grafene-shared -p grafene-minify
     cargo test -p grafene-web                # runs natively, no browser needed
     cargo test -p grafene-web geometry       # only tests whose path contains "geometry"
 
@@ -63,6 +63,9 @@ every request, so writes go through `spawn_blocking`.
 **Auth.** `auth::require` wraps everything in `api::routes()`; only the paths in `auth::PUBLIC` are open. Add new
 API routes inside `routes()`, because routes added in `router()` are not protected. Static files are public.
 Sessions live in memory only.
+
+**Minifying.** `minify` is a build tool: the Dockerfile runs it on the JavaScript and CSS before compressing them.
+The local development build stays unminified.
 
 **Drawing.** `web/src/plot` draws curves with WebGPU and falls back to SVG if it is unavailable or the device is
 lost. `plot/mod.rs` alone decides which; `webgpu.rs` and `svg.rs` only share `geometry.rs`. Both must produce the
