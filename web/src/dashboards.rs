@@ -5,6 +5,7 @@ use crate::{
     settings::Setting,
     title::{Heading, Page, Title},
 };
+use futures_channel::oneshot;
 use grafene_shared::{Board, BoardInfo, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
 use std::time::Duration;
@@ -16,6 +17,30 @@ fn hash() -> String {
         .unwrap_or_default()
         .trim_start_matches('#')
         .to_owned()
+}
+
+fn board_url(uid: &str, range: u32) -> String {
+    let name = if uid.is_empty() { "" } else { "/" };
+    format!("/api/board{name}{uid}?range={range}")
+}
+
+/// Requested together with the list of boards, before it is known whether the address names one of them
+#[derive(Clone, Copy, Default)]
+pub struct FirstBoard(StoredValue<Option<oneshot::Receiver<Option<Board>>>>);
+
+impl FirstBoard {
+    pub fn request(self) {
+        let (sender, receiver) = oneshot::channel();
+        self.0.set_value(Some(receiver));
+        let url = board_url(&hash(), Setting::range().seconds.get_untracked());
+        spawn_local(async move {
+            let _ = sender.send(get(&url).await.ok());
+        });
+    }
+
+    fn take(self) -> Option<oneshot::Receiver<Option<Board>>> {
+        self.0.try_update_value(Option::take).flatten()
+    }
 }
 
 fn auto_refresh(interval: RwSignal<u32>, refresh: Callback<()>) {
@@ -52,7 +77,11 @@ fn auto_refresh(interval: RwSignal<u32>, refresh: Callback<()>) {
 }
 
 #[component]
-pub fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
+pub fn Dashboards(
+    boards: Vec<BoardInfo>,
+    first: FirstBoard,
+    view: RwSignal<View>,
+) -> impl IntoView {
     let boards = RwSignal::new(boards);
     let current = move || {
         let wanted = hash();
@@ -76,11 +105,19 @@ pub fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView
         let Some(uid) = selected.get_untracked() else {
             return;
         };
-        let url = format!("/api/board/{uid}?range={}", range.seconds.get_untracked());
+        let url = board_url(&uid, range.seconds.get_untracked());
+        let first = first.take();
         let id = request.get_value() + 1;
         request.set_value(id);
         spawn_local(async move {
-            let result = get::<Board>(&url).await;
+            let first = match first {
+                Some(first) => first.await.ok().flatten(),
+                None => None,
+            };
+            let result = match first.filter(|b| b.uid == uid) {
+                Some(board) => Ok(board),
+                None => get(&url).await,
+            };
             // The signals are gone after logging out
             if request.try_get_value() != Some(id) {
                 return;

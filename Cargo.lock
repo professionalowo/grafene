@@ -963,6 +963,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "console_error_panic_hook",
+ "futures-channel",
  "gloo-net 0.8.0",
  "grafene-shared",
  "itertools 0.14.0",

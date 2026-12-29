@@ -41,7 +41,7 @@ Image: `docker build -t grafene .`, with `--platform linux/arm64` to cross-build
 `shared` holds the types both sides serialize (`Board`, `Panel`, `Series`, `Color`, `Rename`, ...) plus number
 and axis formatting. Changing a type there changes the JSON API for both sides at once.
 
-**Request flow.** The browser requests `/api/board/{uid}?range=`. The server looks up the definition in
+**Request flow.** The browser requests `/api/board/{uid}?range=`, or `/api/board` for the first one. The server looks up the definition in
 `boards::Store`, `prom` runs all PromQL queries of that board concurrently (a semaphore limits the total) and
 returns one `Board` with all values. The browser never sends PromQL. Every series of a board shares one `Grid`
 (start, step, length), so `Series.points` is a plain array with `None` for gaps. `prom/points.rs` places samples

@@ -29,6 +29,7 @@ pub struct App {
 fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/boards", get(list))
+        .route("/api/board", get(board))
         .route("/api/board/{uid}", get(board))
         .route("/api/board/{uid}/title", put(rename))
         .route("/api/board/{uid}/color", put(recolor))
@@ -77,9 +78,10 @@ struct BoardQuery {
     range: Option<u32>,
 }
 
+/// Without a name this is the first board
 async fn board(
     State(app): State<Arc<App>>,
-    Path(uid): Path<String>,
+    uid: Option<Path<String>>,
     Query(query): Query<BoardQuery>,
 ) -> Result<Json<Board>, StatusCode> {
     let range = query.range.unwrap_or(DEFAULT_RANGE);
@@ -88,7 +90,11 @@ async fn board(
     }
     let current = app.boards.get();
     let boards = &current.boards;
-    let def = boards.find(&uid).ok_or(StatusCode::NOT_FOUND)?;
+    let def = match &uid {
+        Some(uid) => boards.find(uid),
+        None => boards.list.first(),
+    };
+    let def = def.ok_or(StatusCode::NOT_FOUND)?;
     let board = app.prometheus.board(def, &boards.containers, range).await;
     Ok(Json(Board {
         config_error: current.error,

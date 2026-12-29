@@ -10,7 +10,7 @@ mod settings;
 mod theme;
 mod title;
 
-use dashboards::Dashboards;
+use dashboards::{Dashboards, FirstBoard};
 use gloo_net::http::{Request, Response};
 use grafene_shared::BoardInfo;
 use leptos::{prelude::*, task::spawn_local};
@@ -55,7 +55,9 @@ fn App() -> impl IntoView {
     provide_context(watch_theme());
     provide_context(plot::start_renderer());
     let view = RwSignal::new(View::Loading);
+    let first = FirstBoard::default();
     let load = move || {
+        first.request();
         spawn_local(async move {
             view.set(match get("/api/boards").await {
                 Ok(boards) => View::Boards(boards),
@@ -68,7 +70,7 @@ fn App() -> impl IntoView {
     move || match view.get() {
         View::Loading => ().into_any(),
         View::Login => view! { <LoginForm done=load /> }.into_any(),
-        View::Boards(boards) => view! { <Dashboards boards view /> }.into_any(),
+        View::Boards(boards) => view! { <Dashboards boards first view /> }.into_any(),
         View::Failed(error) => view! {
             <div class="notice" role="alert">
                 {error} " " <button on:click=move |_| load()>"Erneut versuchen"</button>
