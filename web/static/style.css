@@ -70,9 +70,9 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .rename button { padding: 2px 7px; }
 .rename div { flex-basis: 100%; font-size: 12px; }
 .backdrop { position: fixed; inset: 0; z-index: 5; }
-.palette { position: absolute; z-index: 6; top: 36px; left: 12px; max-width: calc(100vw - 40px); max-height: 340px; overflow: auto; padding: 10px 12px; display: grid; grid-template-columns: minmax(0, max-content) max-content; gap: 6px 14px; align-items: center; font-size: 12px; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
-.palette .name { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
-.palette p { grid-column: 1 / -1; margin: 0; color: var(--ink2); }
+.palette { position: absolute; z-index: 6; top: 36px; left: 12px; width: max-content; max-width: calc(100vw - 40px); max-height: 340px; overflow: auto; padding: 10px 12px; display: grid; grid-template-columns: max-content minmax(0, max-content); gap: 6px 14px; align-items: center; font-size: 12px; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+.palette .name { display: flex; align-items: center; gap: 6px; max-width: 220px; overflow-wrap: anywhere; }
+.palette p { grid-column: 1 / -1; width: 0; min-width: 100%; margin: 0; color: var(--ink2); }
 .choices { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .color { width: 20px; height: 20px; padding: 0; border-radius: 50%; }
 .color[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: 1px; }
