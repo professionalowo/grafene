@@ -95,7 +95,7 @@ impl Color {
     }
 
     /// Schreibweise in dashboards.toml
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Gray => "gray",
             Self::Blue => "blue",

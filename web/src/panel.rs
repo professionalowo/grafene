@@ -7,7 +7,7 @@ use grafene_shared::{Kind, Level, Panel, Target, format::format};
 use leptos::{ev, html, prelude::*};
 use wasm_bindgen::JsCast;
 
-fn class(level: Option<Level>) -> &'static str {
+const fn class(level: Option<Level>) -> &'static str {
     match level {
         Some(Level::Good) => "Good",
         Some(Level::Warn) => "Warn",

@@ -390,7 +390,7 @@ impl Store {
         })
     }
 
-    pub fn editable(&self) -> bool {
+    pub const fn editable(&self) -> bool {
         self.path.is_some()
     }
 
