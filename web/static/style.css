@@ -104,8 +104,8 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .Good i { background: var(--good); } .Warn i { background: var(--warn); color: #0b0b0b; } .Critical i { background: var(--critical); }
 .spark { position: relative; flex: 1 1 0; height: 0; min-height: 28px; width: 100%; margin-top: 6px; }
 
-.states { display: flex; flex-wrap: wrap; gap: 8px; }
-.states .level { flex: 1 1 110px; padding: 8px 10px; font-size: 14px; color: var(--ink); border: 1px solid var(--border); border-radius: 6px; }
+.states { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 8px; }
+.states .level { min-width: 0; padding: 8px 10px; font-size: 14px; color: var(--ink); border: 1px solid var(--border); border-radius: 6px; }
 .value.level { font-size: 28px; color: var(--ink); }
 .single { display: flex; align-items: center; gap: 8px; }
 .single i { width: 24px; height: 24px; font-size: 15px; }
