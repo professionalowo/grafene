@@ -286,9 +286,8 @@ fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<String, String> 
             .iter()
             .position(|c| *c == change.series)
             .ok_or("Nur Container aus der Liste containers haben eine eigene Farbe")?;
-        let to = change
-            .color
-            .and_then(|c| (c as usize).checked_sub(1))
+        let to = Color::auto()
+            .position(|c| Some(c) == change.color)
             .filter(|to| *to < list.len())
             .ok_or("Diese Farbe ist erst frei, wenn mehr Container in der Liste stehen")?;
         let items = doc["containers"].as_array_mut().ok_or(CHANGED)?;

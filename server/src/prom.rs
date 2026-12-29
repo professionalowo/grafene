@@ -1,7 +1,7 @@
 //! Fragt Prometheus ab und fuellt die Dashboards mit Werten.
 use crate::boards;
 use futures_util::future::{join_all, try_join, try_join_all};
-use grafene_shared::{Board, Data, Grid, Kind, Panel, Row, Series};
+use grafene_shared::{Board, Color, Data, Grid, Kind, Panel, Row, Series};
 use serde::{Deserialize, Deserializer, de::Visitor};
 use std::{
     collections::BTreeMap,
@@ -240,7 +240,7 @@ impl Prometheus {
             let color = q.color.filter(|_| series.len() == 1);
             for s in &mut series {
                 if let Some(color) = def.colors.get(&s.name).copied().or(color) {
-                    s.color = color as u8;
+                    s.color = color;
                     s.fixed = true;
                 }
             }
@@ -271,10 +271,10 @@ impl Prometheus {
 
 /// Kurven ohne feste Farbe bekommen der Reihe nach die noch freien
 fn assign_colors(series: &mut [Series]) {
-    let taken: Vec<u8> = series.iter().filter(|s| s.fixed).map(|s| s.color).collect();
-    let mut free = (1..=8).filter(|slot| !taken.contains(slot));
+    let taken: Vec<_> = series.iter().filter(|s| s.fixed).map(|s| s.color).collect();
+    let mut free = Color::auto().filter(|color| !taken.contains(color));
     for s in series.iter_mut().filter(|s| !s.fixed) {
-        s.color = free.next().unwrap_or(0);
+        s.color = free.next().unwrap_or_default();
     }
 }
 
@@ -294,8 +294,9 @@ fn fold_containers(series: Vec<Series>, containers: &[String], len: usize) -> Ve
     let mut known = vec![];
     let mut rest: Option<Series> = None;
     for mut s in series {
-        if let Some(slot) = containers.iter().position(|name| *name == s.name) {
-            s.color = slot as u8 + 1;
+        let mut places = containers.iter().zip(Color::auto());
+        if let Some((_, color)) = places.find(|(name, _)| **name == s.name) {
+            s.color = color;
             known.push(s);
             continue;
         }
@@ -318,7 +319,7 @@ fn fold_containers(series: Vec<Series>, containers: &[String], len: usize) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use grafene_shared::{Color, RANGES};
+    use grafene_shared::RANGES;
 
     #[test]
     fn messwerte_lesen() {
@@ -349,7 +350,7 @@ mod tests {
     fn farben() {
         let mut series: Vec<_> = [None, Some(Color::Blue), None, Some(Color::Gray)]
             .map(|c| Series {
-                color: c.map_or(0, |c| c as u8),
+                color: c.unwrap_or_default(),
                 fixed: c.is_some(),
                 ..Series::default()
             })
@@ -357,7 +358,7 @@ mod tests {
         assign_colors(&mut series);
         assert_eq!(
             series.iter().map(|s| s.color).collect::<Vec<_>>(),
-            [2, 1, 3, 0]
+            [Color::Orange, Color::Blue, Color::Teal, Color::Gray]
         );
     }
 
@@ -403,7 +404,14 @@ mod tests {
             2,
         );
         let names: Vec<_> = out.iter().map(|s| (s.name.as_str(), s.color)).collect();
-        assert_eq!(names, [("jellyfin", 1), ("pihole", 2), ("Übrige", 0)]);
+        assert_eq!(
+            names,
+            [
+                ("jellyfin", Color::Blue),
+                ("pihole", Color::Orange),
+                ("Übrige", Color::Gray)
+            ]
+        );
         assert_eq!(out[2].points, [Some(3.0), None]);
     }
 }

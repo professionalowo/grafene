@@ -54,9 +54,10 @@ pub struct Recolor {
 }
 
 /// Farbplaetze der Oberflaeche, die Werte fuer Hell und Dunkel stehen in style.css
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Color {
+    #[default]
     Gray,
     Blue,
     Orange,
@@ -81,6 +82,17 @@ impl Color {
         (Self::Red, "Rot"),
         (Self::Gray, "Grau"),
     ];
+
+    /// Farben der automatischen Vergabe, Grau bleibt fuer den Rest
+    pub fn auto() -> impl Iterator<Item = Self> {
+        let colors = Self::ALL.into_iter().map(|(color, _)| color);
+        colors.filter(|color| *color != Self::Gray)
+    }
+
+    /// Verweis auf den Farbplatz in style.css
+    pub fn css(self) -> String {
+        format!("var(--c{})", self as u8)
+    }
 
     /// Schreibweise in dashboards.toml
     pub fn name(self) -> &'static str {
@@ -196,8 +208,7 @@ pub struct Data {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Series {
     pub name: String,
-    /// Farbplatz 1-8, 0 = grau
-    pub color: u8,
+    pub color: Color,
     /// Aus welcher Abfrage des Panels
     pub query: usize,
     /// Farbe in dashboards.toml festgelegt, nicht automatisch

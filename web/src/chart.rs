@@ -1,7 +1,7 @@
 //! Diagramme: Achsen, Legende und Tooltip als HTML, die Kurven selbst zeichnet plot.rs.
 use crate::plot::{Curve, Plot, Point, Position, Size, hit};
 use grafene_shared::{
-    Grid, Panel, Series,
+    Color, Grid, Panel, Series,
     format::{format, ticks},
 };
 use leptos::{ev, prelude::*};
@@ -111,8 +111,8 @@ fn time_labels(grid: Grid) -> Vec<(f64, String)> {
         .collect()
 }
 
-fn swatch(color: u8, area: bool) -> impl IntoView {
-    view! { <i class=if area { "swatch area" } else { "swatch" } style=format!("background: var(--c{color})")></i> }
+fn swatch(color: Color, area: bool) -> impl IntoView {
+    view! { <i class=if area { "swatch area" } else { "swatch" } style=format!("background: {}", color.css())></i> }
 }
 
 /// Finger statt Maus? Klicks und Kontextmenues sind im Browser ebenfalls Zeigerereignisse

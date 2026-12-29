@@ -32,7 +32,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Panel>) -> im
         panel.with(|p| {
             let all = p.data.series.iter();
             // "Uebrige" ist eine Summe und bleibt grau
-            all.filter(|s| !p.by_container || s.color != 0)
+            all.filter(|s| !p.by_container || s.color != Color::Gray)
                 .map(|s| (s.query, s.name.clone(), s.color, s.fixed))
                 .collect::<Vec<_>>()
         })
@@ -51,16 +51,16 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Panel>) -> im
             let colors = Color::ALL.into_iter().filter(|(c, _)| !by_container || *c != Color::Gray);
             let buttons = colors.map(|(color, text)| {
                 let name = name.clone();
-                let active = current == color as u8 && (fixed || by_container);
+                let active = current == color && (fixed || by_container);
                 view! {
                     <button class="color" title=text aria-label=format!("{label}: {text}")
                         aria-pressed=active.to_string()
-                        style=format!("background: var(--c{})", color as u8)
+                        style=format!("background: {}", color.css())
                         on:click=move |_| pick(query, name.clone(), Some(color))></button>
                 }
             }).collect_view();
             view! {
-                <div class="name"><i class="swatch area" style=format!("background: var(--c{current})")></i>{label.clone()}</div>
+                <div class="name"><i class="swatch area" style=format!("background: {}", current.css())></i>{label.clone()}</div>
                 <div class="choices">{buttons}{auto}</div>
             }
         }).collect_view();

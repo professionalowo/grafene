@@ -1,4 +1,5 @@
 //! Zeichnet Kurven mit WebGPU. Kann der Browser das nicht, entsteht dasselbe Bild als SVG.
+use grafene_shared::Color;
 use leptos::{html, prelude::*, task::spawn_local};
 use std::{fmt::Write, rc::Rc};
 use wasm_bindgen::{JsCast, prelude::Closure};
@@ -12,7 +13,7 @@ pub struct Point {
 }
 
 pub struct Curve {
-    pub color: u8,
+    pub color: Color,
     /// Deckkraft der Flaeche, 0 = nur Linie
     pub fill: f32,
     /// Zusammenhaengende Stuecke, dazwischen fehlen Messwerte
@@ -233,7 +234,7 @@ fn instances(
     (width, height): (f32, f32),
     scale: f32,
     line_width: f32,
-    color: impl Fn(u8) -> [f32; 3],
+    color: impl Fn(Color) -> [f32; 3],
 ) -> Vec<f32> {
     let pad = PAD * scale;
     let x = |v: f32| pad + v * (width - 2.0 * pad);
@@ -313,8 +314,8 @@ fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Vec<Curve>>, line_width: f32) -> im
         canvas.set_height(size.1);
         // Die Farben stehen in style.css. Aufgeloest gibt sie nur ein echtes Element her
         let style = web_sys::HtmlElement::style(&canvas);
-        let color = |slot: u8| {
-            let _ = style.set_property("color", &format!("var(--c{slot})"));
+        let color = |color: Color| {
+            let _ = style.set_property("color", &color.css());
             let computed = window().get_computed_style(&canvas).ok().flatten();
             let text = computed.and_then(|c| c.get_property_value("color").ok());
             parse_rgb(&text.unwrap_or_default())
@@ -389,7 +390,7 @@ fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
                     let _ = write!(area, "{upper}L{}Z", &lower[1..]);
                 }
             }
-            let color = format!("var(--c{})", curve.color);
+            let color = curve.color.css();
             view! {
                 <path d=area fill=color.clone() fill-opacity=curve.fill.to_string() />
                 <path d=stroke fill="none" stroke=color stroke-width=line_width.to_string() />
