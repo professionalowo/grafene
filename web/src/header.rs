@@ -5,14 +5,13 @@ use crate::{
     title::{Heading, Page, Title},
 };
 use gloo_net::http::Request;
-use grafene_shared::{BoardInfo, Target};
+use grafene_shared::Target;
 use leptos::{html, prelude::*, task::spawn_local};
 use std::sync::Arc;
 
 #[component]
 pub fn Header(
     page: Page,
-    boards: RwSignal<Vec<BoardInfo>>,
     selected: RwSignal<Option<Arc<str>>>,
     range: Setting,
     interval: Setting,
@@ -28,7 +27,7 @@ pub fn Header(
     };
     view! {
         <header>
-            <Navigation page boards selected />
+            <Navigation page selected />
             <div class="choice">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="12" cy="12" r="9" />
@@ -51,11 +50,8 @@ pub fn Header(
 }
 
 #[component]
-fn Navigation(
-    page: Page,
-    boards: RwSignal<Vec<BoardInfo>>,
-    selected: RwSignal<Option<Arc<str>>>,
-) -> impl IntoView {
+fn Navigation(page: Page, selected: RwSignal<Option<Arc<str>>>) -> impl IntoView {
+    let boards = page.boards;
     // On phones the navigation scrolls sideways, so center the open dashboard
     let nav = NodeRef::<html::Nav>::new();
     Effect::new(move || {

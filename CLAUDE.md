@@ -47,6 +47,9 @@ returns one `Board` with all values. The browser never sends PromQL. Every serie
 (start, step, length), so `Series.points` is a plain array with `None` for gaps. `prom/points.rs` places samples
 on that grid while deserializing.
 
+**Loading.** `/api/boards` also carries the layout of every board without data. The browser shows it with skeletons
+until the values arrive. A refresh keeps the old values instead.
+
 **Dashboards are data.** `dashboards.toml` defines them, and its header documents the format. The file is also
 compiled in as the fallback when the config names no other, which is read-only. `Store::get` checks the file's
 modification time and length on each request and reloads it when they change. If the new file is broken, the last

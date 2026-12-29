@@ -5,7 +5,7 @@ mod store;
 pub use error::EditError;
 pub use store::Store;
 
-use grafene_shared::{Color, Kind, Level, Size, Step, Unit};
+use grafene_shared::{self as shared, Color, Data, Kind, Level, Size, Step, Unit};
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -117,7 +117,38 @@ pub struct Query {
     pub color: Option<Color>,
 }
 
+impl Board {
+    pub fn layout(&self) -> Box<[shared::Row]> {
+        let rows = self.rows.iter().map(|row| shared::Row {
+            title: row.title.clone(),
+            panels: row
+                .panels
+                .iter()
+                .map(|panel| Arc::new(panel.with_data(Data::default())))
+                .collect(),
+        });
+        rows.collect()
+    }
+}
+
 impl Panel {
+    pub fn with_data(&self, data: Data) -> shared::Panel {
+        shared::Panel {
+            kind: self.kind,
+            title: self.title.clone(),
+            desc: self.desc.clone(),
+            size: self.size(),
+            unit: self.unit,
+            decimals: self.decimals,
+            min: self.min,
+            max: self.max,
+            steps: self.steps(),
+            stacked: self.stacked,
+            by_container: self.by_container,
+            data,
+        }
+    }
+
     pub fn size(&self) -> Size<u8> {
         let (width, height) = match self.kind {
             Kind::Stat => (6, 5),

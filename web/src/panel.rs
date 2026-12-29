@@ -49,13 +49,10 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
             .unwrap_or_default()
     });
     let title = Signal::derive(move || panel.with(|p| p.title.clone()));
-    let saved = Callback::new(move |new| {
-        board.update(|b| {
-            if let Some(p) = b
-                .as_mut()
-                .and_then(|b| b.rows.get_mut(row)?.panels.get_mut(index))
-            {
-                Arc::make_mut(p).title = new;
+    let saved = Callback::new(move |new: Arc<str>| {
+        page.edit_rows(|rows| {
+            if let Some(p) = rows.get_mut(row).and_then(|r| r.panels.get_mut(index)) {
+                Arc::make_mut(p).title = Arc::clone(&new);
             }
         });
     });
@@ -103,6 +100,9 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
             </div>
             {move || {
                 let p = panel.get();
+                if page.loading.get() {
+                    return skeleton(&p).into_any();
+                }
                 let empty = if p.kind == Kind::Chart {
                     p.data.series.iter().all(|s| s.points.iter().all(Option::is_none))
                 } else {
@@ -125,6 +125,24 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
             }}
         </article>
     }
+}
+
+/// Placeholder in the shape of the later content
+fn skeleton(p: &Panel) -> impl IntoView + use<> {
+    let blocks: &[&str] = match p.kind {
+        Kind::Stat if p.steps.is_empty() => &["number", "area"],
+        Kind::Stat => &["number", "badge", "area"],
+        Kind::Gauge => &["ring"],
+        Kind::Bars => &["line", "line", "line", "line", "line", "line"],
+        Kind::Chart => &["area", "line"],
+        Kind::State if p.size.width < 12 => &["number single"],
+        Kind::State => &["tile"; 8],
+    };
+    let blocks = blocks
+        .iter()
+        .map(|block| view! { <div class=*block></div> })
+        .collect_view();
+    view! { <div class="skeleton" aria-hidden="true">{blocks}</div> }
 }
 
 fn stat(p: &Panel) -> impl IntoView + use<> {

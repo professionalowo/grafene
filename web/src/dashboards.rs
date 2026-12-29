@@ -8,7 +8,7 @@ use crate::{
 use futures_channel::oneshot;
 use grafene_shared::{Board, BoardInfo, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 fn hash() -> String {
     window()
@@ -96,6 +96,7 @@ pub fn Dashboards(
     let range = Setting::range();
     let interval = Setting::interval();
     let board = RwSignal::new(None::<Board>);
+    let loading = RwSignal::new(true);
     let stale = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     // Counts requests, so a slow old response cannot overwrite a newer one
@@ -125,6 +126,7 @@ pub fn Dashboards(
             match result {
                 Ok(new) => {
                     board.set(Some(new));
+                    loading.set(false);
                     error.set(None);
                     stale.set(false);
                 }
@@ -135,9 +137,25 @@ pub fn Dashboards(
     });
 
     Effect::new(move || {
-        selected.track();
+        let uid = selected.get();
         range.seconds.track();
-        stale.set(true);
+        if board.with_untracked(|b| b.as_ref().map(|b| &b.uid) == uid.as_ref()) {
+            stale.set(!loading.get_untracked());
+        } else {
+            board.update(|board| {
+                boards.with_untracked(|b| {
+                    if let Some(info) = b.iter().find(|b| Some(&b.uid) == uid.as_ref()) {
+                        *board = Some(Board {
+                            uid: info.uid.clone(),
+                            rows: info.rows.clone(),
+                            ..board.take().unwrap_or_default()
+                        });
+                    }
+                });
+            });
+            loading.set(true);
+            stale.set(false);
+        }
         refresh.run(());
     });
     Effect::new(move || {
@@ -156,13 +174,15 @@ pub fn Dashboards(
     on_cleanup(move || on_hash.remove());
     let config_error = Memo::new(move |_| board.with(|b| b.as_ref()?.config_error.clone()));
     let page = Page {
+        boards,
         board,
+        loading,
         refresh,
         view,
     };
 
     view! {
-        <Header page boards selected range interval error />
+        <Header page selected range interval error />
         {move || error.get().map(|e| view! {
             <div class="notice failed" role="alert">{e} ". Die Werte unten sind nicht aktuell."</div>
         })}
@@ -171,7 +191,7 @@ pub fn Dashboards(
                 "dashboards.toml ist fehlerhaft, es gilt der letzte gültige Stand:" <pre>{e}</pre>
             </div>
         })}
-        <main class:stale=move || stale.get()>
+        <main class:stale=move || stale.get() aria-busy=move || loading.get().to_string()>
             <Rows page />
         </main>
     }
@@ -216,10 +236,10 @@ fn SectionTitle(page: Page, row: usize) -> impl IntoView {
             .with(|b| Some(b.as_ref()?.rows.get(row)?.title.clone()))
             .unwrap_or_default()
     });
-    let saved = Callback::new(move |new| {
-        board.update(|b| {
-            if let Some(r) = b.as_mut().and_then(|b| b.rows.get_mut(row)) {
-                r.title = new;
+    let saved = Callback::new(move |new: Arc<str>| {
+        page.edit_rows(|rows| {
+            if let Some(r) = rows.get_mut(row) {
+                r.title = Arc::clone(&new);
             }
         });
     });

@@ -69,6 +69,7 @@ async fn list(State(app): State<Arc<App>>) -> Json<Box<[BoardInfo]>> {
     let info = |b: &boards::Board| BoardInfo {
         uid: b.uid.clone(),
         title: b.title.clone(),
+        rows: b.layout(),
     };
     Json(app.boards.get().boards.list.iter().map(info).collect())
 }

@@ -62,20 +62,7 @@ impl Prometheus {
                 ..Data::default()
             }
         });
-        Panel {
-            kind: def.kind,
-            title: def.title.clone(),
-            desc: def.desc.clone(),
-            size: def.size(),
-            unit: def.unit,
-            decimals: def.decimals,
-            min: def.min,
-            max: def.max,
-            steps: def.steps(),
-            stacked: def.stacked,
-            by_container: def.by_container,
-            data,
-        }
+        def.with_data(data)
     }
 
     async fn data(&self, def: &boards::Panel, scope: Scope<'_>) -> Result<Data, PrometheusError> {

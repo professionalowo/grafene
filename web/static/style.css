@@ -6,6 +6,7 @@
   --ink: light-dark(#191919, #efefef);
   --ink2: light-dark(#666, #9c9c9c);
   --grid: light-dark(#e7e7e7, #303030);
+  --shine: light-dark(#f4f4f4, #3f3f3f);
   --axis: light-dark(#c2c2c2, #474747);
   --border: light-dark(rgba(11,11,11,.1), rgba(255,255,255,.1));
   --track: light-dark(#cce3fd, #0e3d7e);
@@ -98,6 +99,24 @@ h3 { text-wrap: balance; margin: 0; font-size: 13px; font-weight: 600; }
 @media (max-width: 900px) { .palette { grid-template-columns: 1fr; right: 12px; } }
 .toggle { margin-left: auto; padding: 0 6px; font-size: 12px; color: var(--ink2); }
 .empty { margin: auto; color: var(--ink2); text-align: center; }
+
+.skeleton { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.skeleton > * { border-radius: 6px; background: linear-gradient(100deg, var(--grid) 40%, var(--shine) 50%, var(--grid) 60%) 100% 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: 0 0; } }
+/* Nothing is on its way after a failed request */
+.failed ~ main .skeleton > * { animation: none; }
+@media (prefers-reduced-motion: reduce) { .skeleton > * { animation: none; } }
+.skeleton .number { width: 45%; height: 27.6px; }
+.skeleton .badge { width: 30%; height: 11px; }
+.Stat .skeleton { gap: 6px; }
+.skeleton .area { flex: 1; min-height: 34px; }
+.Chart .skeleton .area { min-height: 150px; }
+.skeleton .line { height: 12px; }
+.skeleton .line:nth-child(even) { width: 70%; }
+.Bars .skeleton { justify-content: center; }
+.State .skeleton:has(.tile) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); align-content: start; gap: 8px; }
+.skeleton .tile { height: 37.6px; }
+.skeleton .ring { width: 100%; max-width: 170px; margin: auto; aspect-ratio: 120 / 60; border-radius: 0; mask: radial-gradient(45.4% 90.8% at 50% 100%, #0000 83%, #000 84% 99%, #0000); }
 
 .value { font-size: 28px; font-weight: 600; line-height: 1.2; }
 .level { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink2); }

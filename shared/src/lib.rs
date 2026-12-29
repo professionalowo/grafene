@@ -28,6 +28,8 @@ pub struct Login {
 pub struct BoardInfo {
     pub uid: Arc<str>,
     pub title: Arc<str>,
+    /// The layout, all panels are still without data
+    pub rows: Box<[Row]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

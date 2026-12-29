@@ -1,12 +1,15 @@
 use crate::{View, plot::Position};
 use gloo_net::http::Request;
-use grafene_shared::{Board, Rename, Target};
+use grafene_shared::{Board, BoardInfo, Rename, Row, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 pub struct Page {
+    pub boards: RwSignal<Vec<BoardInfo>>,
     pub board: RwSignal<Option<Board>>,
+    /// The board shows only its layout, the first values are on their way
+    pub loading: RwSignal<bool>,
     pub refresh: Callback<()>,
     pub view: RwSignal<View>,
 }
@@ -31,6 +34,21 @@ impl Page {
             Ok(r) => Err(format!("Server antwortet mit Fehler {}", r.status())),
             Err(_) => Err("Server nicht erreichbar".to_owned()),
         }
+    }
+
+    /// Also changes the layout in `boards`, which is shown when returning to this board
+    pub fn edit_rows(self, edit: impl Fn(&mut [Row])) {
+        let uid = self.uid().get_untracked();
+        self.boards.update(|boards| {
+            if let Some(b) = boards.iter_mut().find(|b| b.uid == uid) {
+                edit(&mut b.rows);
+            }
+        });
+        self.board.update(|b| {
+            if let Some(b) = b {
+                edit(&mut b.rows);
+            }
+        });
     }
 
     pub fn editable(self) -> Memo<bool> {
