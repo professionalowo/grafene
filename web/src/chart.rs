@@ -55,11 +55,14 @@ fn curves(series: &[Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) 
                 y: y(base[i] + value(i).unwrap_or(0.0)) as f32,
                 floor: if stacked { y(base[i]) as f32 } else { 1.0 },
             };
-            let runs = shared.clone().unwrap_or_else(own);
-            let runs = runs
-                .into_iter()
-                .map(|run| run.into_iter().map(point).collect())
-                .collect();
+            let draw = |runs: &[Vec<usize>]| {
+                let points = |run: &Vec<usize>| run.iter().map(|i| point(*i)).collect();
+                runs.iter().map(points).collect()
+            };
+            let runs = match &shared {
+                Some(shared) => draw(shared),
+                None => draw(&own()),
+            };
             if stacked {
                 for (i, b) in base.iter_mut().enumerate() {
                     *b += value(i).unwrap_or(0.0);
@@ -279,8 +282,9 @@ fn Lines(
         .collect();
     let widest = labels
         .iter()
-        .map(|l| l.1.clone())
-        .max_by_key(|l| l.chars().count());
+        .map(|(_, text)| text)
+        .max_by_key(|text| text.chars().count())
+        .cloned();
     let point = move |e: ev::PointerEvent| {
         let found = find.with_value(|find| find(&e));
         if near.with_untracked(|near| *near != found) {
