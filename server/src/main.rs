@@ -7,8 +7,10 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderName, HeaderValue, StatusCode, header},
     middleware,
+    response::{IntoResponse, Response},
     routing::{get, post, put},
 };
+use boards::EditError;
 use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, RANGES, Recolor, Rename};
 use serde::Deserialize;
 use std::{
@@ -180,24 +182,33 @@ async fn board(
     }))
 }
 
+/// Der Browser zeigt den Text als Meldung an
+impl IntoResponse for EditError {
+    fn into_response(self) -> Response {
+        let status = match self {
+            Self::ReadOnly => StatusCode::FORBIDDEN,
+            Self::Changed | Self::Broken(_) => StatusCode::CONFLICT,
+            Self::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        (status, self.to_string()).into_response()
+    }
+}
+
 async fn rename(
     State(app): State<App>,
     Path(uid): Path<String>,
     Json(change): Json<Rename>,
-) -> Result<StatusCode, (StatusCode, String)> {
-    app.boards
-        .rename(&uid, &change)
-        .map(|()| StatusCode::NO_CONTENT)
-        .map_err(|e| (StatusCode::CONFLICT, e))
+) -> Result<StatusCode, EditError> {
+    app.boards.rename(&uid, &change)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn recolor(
     State(app): State<App>,
     Path(uid): Path<String>,
     Json(change): Json<Recolor>,
-) -> Result<StatusCode, (StatusCode, String)> {
-    app.boards
-        .recolor(&uid, &change)
-        .map(|()| StatusCode::NO_CONTENT)
-        .map_err(|e| (StatusCode::CONFLICT, e))
+) -> Result<StatusCode, EditError> {
+    app.boards.recolor(&uid, &change)?;
+    Ok(StatusCode::NO_CONTENT)
 }

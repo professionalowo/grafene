@@ -1,7 +1,9 @@
 //! Liest die Dashboards aus einer TOML-Datei. Das Format ist in dashboards.toml beschrieben.
 mod edit;
+mod error;
 mod store;
 
+pub use error::EditError;
 pub use store::Store;
 
 use grafene_shared::{Color, Kind, Level, Size, Step, Unit};

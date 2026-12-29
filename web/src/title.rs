@@ -26,7 +26,7 @@ impl Page {
                 self.view.set(View::Login);
                 Err("Bitte neu anmelden".to_owned())
             }
-            Ok(r) if r.status() == 409 => Err(r
+            Ok(r) if matches!(r.status(), 403 | 409 | 422 | 500) => Err(r
                 .text()
                 .await
                 .unwrap_or_else(|_| "Nicht gespeichert".to_owned())),

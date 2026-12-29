@@ -1,19 +1,17 @@
 //! Aendert einzelne Werte in der TOML-Datei, der Rest bleibt Zeichen fuer Zeichen gleich.
-use super::{Boards, Container, Query, parse};
+use super::{Boards, Container, EditError, Query, parse};
 use grafene_shared::{Color, Kind, Recolor, Rename, Target};
 use toml_edit::{Document, DocumentMut, InlineTable, Item, Value};
 
-const CHANGED: &str = "Der Eintrag wurde inzwischen geändert, bitte die Seite neu laden";
-
 /// Die Datei vor einer Aenderung, zum Nachschlagen
-fn parse_current(text: &str) -> Result<Boards, String> {
-    parse(text).map_err(|e| format!("dashboards.toml ist fehlerhaft: {e}"))
+fn parse_current(text: &str) -> Result<Boards, EditError> {
+    parse(text).map_err(EditError::Broken)
 }
 
 /// Dieselbe Datei zum Bearbeiten, mit allen Kommentaren und Abstaenden
-fn parse_document(text: &str) -> Result<DocumentMut, String> {
+fn parse_document(text: &str) -> Result<DocumentMut, EditError> {
     // Anders als text.parse() ohne vorher den ganzen Text zu kopieren
-    let doc = Document::parse(text).map_err(|e| e.to_string())?;
+    let doc = Document::parse(text).map_err(|e| EditError::Broken(e.to_string()))?;
     Ok(doc.into_mut())
 }
 
@@ -57,48 +55,54 @@ fn set_entry(table: &mut Item, key: &str, value: Option<&str>) -> Option<()> {
 }
 
 /// Ersetzt nur den Titel, der Rest der Datei bleibt Zeichen fuer Zeichen gleich
-pub(super) fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, String> {
+pub(super) fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, EditError> {
     let title = change.new.trim();
     if title.is_empty() || title.chars().count() > 100 || title.chars().any(char::is_control) {
-        return Err("Der Name muss 1 bis 100 Zeichen lang sein".into());
+        return Err(EditError::Invalid(
+            "Der Name muss 1 bis 100 Zeichen lang sein".into(),
+        ));
     }
-    let board = parse_current(text)?.position(uid).ok_or(CHANGED)?;
+    let board = parse_current(text)?
+        .position(uid)
+        .ok_or(EditError::Changed)?;
     let mut doc = parse_document(text)?;
     let value = find(&mut doc, board, change.target)
         .and_then(|i| i.get_mut("title")?.as_value_mut())
         .filter(|v| v.as_str() == Some(&change.old))
-        .ok_or(CHANGED)?;
+        .ok_or(EditError::Changed)?;
     set_value(value, title);
     Ok(doc.to_string())
 }
 
 /// Aendert die Farbe einer Kurve. Wo sie steht, haengt von der Art der Abfrage ab
-pub(super) fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<String, String> {
+pub(super) fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<String, EditError> {
     let boards = parse_current(text)?;
-    let board = boards.position(uid).ok_or(CHANGED)?;
+    let board = boards.position(uid).ok_or(EditError::Changed)?;
     let panel = boards.list[board]
         .rows
         .get(change.row)
         .and_then(|r| r.panels.get(change.index))
         .filter(|p| *p.title == *change.title)
-        .ok_or(CHANGED)?;
+        .ok_or(EditError::Changed)?;
     let mut doc = parse_document(text)?;
     if panel.by_container {
         swap_containers(&mut doc, &boards.containers, change)?;
     } else if matches!(panel.kind, Kind::Chart | Kind::Stat) {
-        let query = panel.queries.get(change.query).ok_or(CHANGED)?;
+        let query = panel.queries.get(change.query).ok_or(EditError::Changed)?;
         let target = Target::Panel {
             row: change.row,
             index: change.index,
         };
         find(&mut doc, board, target)
             .and_then(|item| set_series_color(item, query, change))
-            .ok_or(CHANGED)?;
+            .ok_or(EditError::Changed)?;
     } else {
-        return Err("Farben gibt es nur bei Verläufen".into());
+        return Err(EditError::Invalid(
+            "Farben gibt es nur bei Verläufen".into(),
+        ));
     }
     let new = doc.to_string();
-    parse(&new).map_err(|e| format!("Die Änderung wäre ungültig: {e}"))?;
+    parse(&new).map_err(|e| EditError::Invalid(format!("Die Änderung wäre ungültig: {e}")))?;
     Ok(new)
 }
 
@@ -107,18 +111,29 @@ fn swap_containers(
     doc: &mut DocumentMut,
     containers: &[Container],
     change: &Recolor,
-) -> Result<(), &'static str> {
+) -> Result<(), EditError> {
     let from = containers
         .iter()
         .position(|c| c.name() == change.series)
-        .ok_or("Nur Container aus der Liste containers haben eine eigene Farbe")?;
+        .ok_or_else(|| {
+            EditError::Invalid(
+                "Nur Container aus der Liste containers haben eine eigene Farbe".into(),
+            )
+        })?;
     let to = Color::auto()
         .position(|color| Some(color) == change.color)
         .filter(|to| *to < containers.len())
-        .ok_or("Diese Farbe ist erst frei, wenn mehr Container in der Liste stehen")?;
-    let items = doc["containers"].as_array_mut().ok_or(CHANGED)?;
+        .ok_or_else(|| {
+            EditError::Invalid(
+                "Diese Farbe ist erst frei, wenn mehr Container in der Liste stehen".into(),
+            )
+        })?;
+    let items = doc["containers"].as_array_mut().ok_or(EditError::Changed)?;
     for (place, container) in [(from, &containers[to]), (to, &containers[from])] {
-        set_value(items.get_mut(place).ok_or(CHANGED)?, container.name());
+        set_value(
+            items.get_mut(place).ok_or(EditError::Changed)?,
+            container.name(),
+        );
     }
     Ok(())
 }
@@ -184,11 +199,15 @@ mod tests {
             }
         }
 
+        for bad in ["  ", "a\nb", &"x".repeat(101)] {
+            let result = set_title(text, "x", &change("P", bad));
+            assert!(matches!(result, Err(EditError::Invalid(_))), "{bad}");
+        }
+        let broken = set_title("kaputt", "x", &change("P", "Neu"));
+        assert!(matches!(broken, Err(EditError::Broken(_))));
         for (uid, c) in [
             ("x", change("Alt", "Neu")),
             ("y", change("P", "Neu")),
-            ("x", change("P", "  ")),
-            ("x", change("P", "a\nb")),
             (
                 "x",
                 Rename {
@@ -197,7 +216,7 @@ mod tests {
                 },
             ),
         ] {
-            assert!(set_title(text, uid, &c).is_err());
+            assert!(matches!(set_title(text, uid, &c), Err(EditError::Changed)));
         }
     }
 
@@ -298,8 +317,12 @@ by_container = true
         );
         assert_eq!(back.unwrap(), text);
 
-        assert!(set(text, 3, 0, "a", Some(Color::Red)).is_err());
-        assert!(set(text, 3, 0, "Übrige", green).is_err());
-        assert!(set(text, 0, 7, "eins", green).is_err());
+        use EditError::{Changed, Invalid};
+        assert!(matches!(
+            set(text, 3, 0, "a", Some(Color::Red)),
+            Err(Invalid(_))
+        ));
+        assert!(matches!(set(text, 3, 0, "Übrige", green), Err(Invalid(_))));
+        assert!(matches!(set(text, 0, 7, "eins", green), Err(Changed)));
     }
 }

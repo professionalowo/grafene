@@ -1,6 +1,6 @@
 //! Haelt die Dashboards aktuell und speichert Aenderungen an der Datei.
 use super::{
-    BUILT_IN, Boards,
+    BUILT_IN, Boards, EditError,
     edit::{set_color, set_title},
     parse,
 };
@@ -136,24 +136,24 @@ impl Store {
         self.path.is_some()
     }
 
-    pub fn rename(&self, uid: &str, change: &Rename) -> Result<(), String> {
+    pub fn rename(&self, uid: &str, change: &Rename) -> Result<(), EditError> {
         self.edit(|text| set_title(text, uid, change))
     }
 
-    pub fn recolor(&self, uid: &str, change: &Recolor) -> Result<(), String> {
+    pub fn recolor(&self, uid: &str, change: &Recolor) -> Result<(), EditError> {
         self.edit(|text| set_color(text, uid, change))
     }
 
-    fn edit(&self, change: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
-        let path = self
-            .path
-            .as_ref()
-            .ok_or("Die eingebauten Dashboards lassen sich nicht ändern")?;
+    fn edit(
+        &self,
+        change: impl FnOnce(&str) -> Result<String, EditError>,
+    ) -> Result<(), EditError> {
+        let path = self.path.as_ref().ok_or(EditError::ReadOnly)?;
         // Gesperrt bis zum Schluss, damit sich zwei Aenderungen nicht ueberschreiben
         let _state = self.lock();
         let failed = |e: std::io::Error| {
             eprintln!("{}: {e}", path.display());
-            format!("dashboards.toml lässt sich nicht speichern: {e}")
+            EditError::Storage(e)
         };
         let text = std::fs::read_to_string(path).map_err(failed)?;
         replace(path, &change(&text)?).map_err(failed)
@@ -221,6 +221,8 @@ mod tests {
             new: "Neu".into(),
         };
         let store = Store::open(None).unwrap();
-        assert!(!store.editable() && store.rename("dns", &change).is_err());
+        assert!(!store.editable());
+        let result = store.rename("dns", &change);
+        assert!(matches!(result, Err(EditError::ReadOnly)));
     }
 }
