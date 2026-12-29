@@ -430,7 +430,7 @@ fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Box<[Curve]>>, line_width: f32) -> 
 
 /// Haengt eine Linie an den Pfad an. `command` ist der Befehl zum ersten Punkt: "M" springt hin,
 /// "L" zieht die Linie von der letzten Stelle weiter
-fn line(path: &mut String, mut command: char, points: impl Iterator<Item = Position>) {
+fn line(path: &mut impl Write, mut command: char, points: impl Iterator<Item = Position>) {
     for Position { x, y } in points {
         let _ = write!(path, "{command}{:.1} {:.1}", x * 1000.0, y * 1000.0);
         command = 'L';
