@@ -474,8 +474,10 @@ h = 9
 min = 0
 warn = 50
 critical = 500
-query = 'sort_desc(firewall_gezielt_port_24h)'
-legend = "Port {{port}} {{protokoll}}"
+queries = [
+  { legend = "Port {{port}} {{protokoll}}", query = 'sort_desc(firewall_gezielt_port_24h)' },
+  { legend = "Keine gezielten Zugriffe", query = 'firewall_gezielt_24h == 0' },
+]
 
 [[dashboard.row]]
 title = "Erlaubt"
