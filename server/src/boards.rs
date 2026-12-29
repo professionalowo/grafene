@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
     time::SystemTime,
 };
-use toml_edit::{DocumentMut, InlineTable, Item, Value};
+use toml_edit::{DocumentMut, ImDocument, InlineTable, Item, Value};
 
 /// Gilt, wenn in der Config keine eigene Datei angegeben ist
 const BUILT_IN: &str = include_str!("../../dashboards.toml");
@@ -267,7 +267,9 @@ fn parse_current(text: &str) -> Result<Boards, String> {
 
 /// Dieselbe Datei zum Bearbeiten, mit allen Kommentaren und Abstaenden
 fn parse_document(text: &str) -> Result<DocumentMut, String> {
-    text.parse().map_err(|e| format!("{e}"))
+    // Anders als text.parse() ohne vorher den ganzen Text zu kopieren
+    let doc = ImDocument::parse(text).map_err(|e| e.to_string())?;
+    Ok(doc.into_mut())
 }
 
 /// Die Stelle in der Datei, `board` ist der Platz des Dashboards
