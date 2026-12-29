@@ -73,27 +73,41 @@ impl Segment {
     }
 }
 
+/// Anfang und Ende aller Stuecke, ein einzelner Punkt ist sein eigenes
+fn pairs(run: &[Point]) -> impl Iterator<Item = (&Point, &Point)> {
+    run.windows(run.len().clamp(1, 2))
+        .map(|points| (&points[0], &points[points.len() - 1]))
+}
+
+/// Der Teil von `run`, dessen Stuecke den Bereich `from` bis `to` beruehren. Die Punkte sind nach
+/// x sortiert, deshalb reicht eine Binaersuche
+fn between(run: &[Point], from: f32, to: f32) -> &[Point] {
+    let first = run.partition_point(|p| p.x < from);
+    let end = run.partition_point(|p| p.x <= to);
+    if first == run.len() || end == 0 {
+        return &[];
+    }
+    // Je ein Punkt davor und danach, dort beginnen und enden die Stuecke am Rand
+    &run[first.saturating_sub(1)..(end + 1).min(run.len())]
+}
+
 impl Curve {
-    /// Anfang und Ende aller Stuecke, ein einzelner Punkt ist sein eigenes
     pub(super) fn pairs(&self) -> impl Iterator<Item = (&Point, &Point)> {
-        self.runs
-            .iter()
-            .flat_map(|run| run.windows(run.len().clamp(1, 2)))
-            .map(|points| (&points[0], &points[points.len() - 1]))
+        self.runs.iter().flat_map(|run| pairs(run))
     }
 
     /// Nur Stuecke, die hoechstens `reach` links oder rechts der Stelle liegen
     fn segments(&self, at: Position, size: Size, reach: f32) -> impl Iterator<Item = Segment> {
-        let near = move |a: &Point, z: &Point| {
-            a.x * size.width - reach <= at.x && at.x <= z.x * size.width + reach
-        };
+        let from = (at.x - reach) / size.width;
+        let to = (at.x + reach) / size.width;
         let scale = move |p: &Point| Point {
             x: p.x * size.width,
             y: p.y * size.height,
             floor: p.floor * size.height,
         };
-        self.pairs()
-            .filter(move |(a, z)| near(a, z))
+        self.runs
+            .iter()
+            .flat_map(move |run| pairs(between(run, from, to)))
             .map(move |(a, z)| Segment {
                 a: scale(a),
                 z: scale(z),
@@ -173,6 +187,28 @@ pub(super) mod tests {
         assert_eq!(hit(&curves, at(25.0, 5.0), SIZE), None);
         // Nah an der Linie zaehlt sie, auch wenn die Stelle in der anderen Flaeche liegt
         assert_eq!(hit(&curves, at(25.0, 57.0), SIZE), Some(0));
+    }
+
+    /// Die Binaersuche muss dieselben Stuecke finden wie der Vergleich mit jedem einzelnen
+    #[test]
+    fn stuecke_im_bereich() {
+        let point = |x: i32| Point {
+            x: x as f32,
+            y: 0.0,
+            floor: 1.0,
+        };
+        let all = [0, 1, 2, 5, 6, 9].map(point);
+        for len in 0..=all.len() {
+            let run = &all[..len];
+            for from in -2..12 {
+                for to in from..12 {
+                    let (from, to) = (from as f32, to as f32);
+                    let touches = |(a, z): &(&Point, &Point)| a.x <= to && from <= z.x;
+                    let found = pairs(between(run, from, to));
+                    assert!(found.eq(pairs(run).filter(touches)), "{len}: {from} {to}");
+                }
+            }
+        }
     }
 
     #[test]
