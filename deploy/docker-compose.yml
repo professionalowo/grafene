@@ -14,7 +14,8 @@ services:
     volumes:
       # Den Ordner einbinden, nicht einzelne Dateien: Editoren ersetzen Dateien beim
       # Speichern, das kaeme sonst nicht im Container an
-      - ./config:/config:ro
+      # Schreibbar, weil die Oberflaeche Panelnamen in dashboards.toml speichert
+      - ./config:/config
     networks:
       - proxy
       - monitoring
