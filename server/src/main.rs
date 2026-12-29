@@ -146,7 +146,7 @@ fn healthcheck(port: u16) -> Result<(), Box<dyn Error>> {
     }
 }
 
-async fn list(State(app): State<App>) -> Json<Vec<BoardInfo>> {
+async fn list(State(app): State<App>) -> Json<Box<[BoardInfo]>> {
     let info = |b: &boards::Board| BoardInfo {
         uid: b.uid.clone(),
         title: b.title.clone(),

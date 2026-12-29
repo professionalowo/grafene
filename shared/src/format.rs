@@ -77,7 +77,7 @@ pub fn format(value: f64, unit: Unit, decimals: Option<u8>) -> String {
 }
 
 /// Runde Achsenwerte. Nicht vorgegebene Grenzen werden auf den naechsten runden Wert erweitert
-pub fn ticks(data: (f64, f64), min: Option<f64>, max: Option<f64>, unit: Unit) -> Vec<f64> {
+pub fn ticks(data: (f64, f64), min: Option<f64>, max: Option<f64>, unit: Unit) -> Box<[f64]> {
     let lo = min.unwrap_or(data.0);
     let mut hi = max.unwrap_or(data.1);
     if hi <= lo {
@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn achse() {
         assert_eq!(
-            ticks((0.0, 87.0), Some(0.0), None, Unit::Short),
+            *ticks((0.0, 87.0), Some(0.0), None, Unit::Short),
             [0.0, 25.0, 50.0, 75.0, 100.0]
         );
         assert_eq!(
@@ -131,7 +131,7 @@ mod tests {
             Some(&100.0)
         );
         assert_eq!(
-            ticks((0.0, 0.0), Some(0.0), None, Unit::Short),
+            *ticks((0.0, 0.0), Some(0.0), None, Unit::Short),
             [0.0, 0.25, 0.5, 0.75, 1.0]
         );
         let mib = 1024.0 * 1024.0;

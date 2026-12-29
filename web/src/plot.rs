@@ -17,7 +17,7 @@ pub struct Curve {
     /// Deckkraft der Flaeche, 0 = nur Linie
     pub fill: f32,
     /// Zusammenhaengende Stuecke, dazwischen fehlen Messwerte
-    pub runs: Vec<Vec<Point>>,
+    pub runs: Box<[Box<[Point]>]>,
 }
 
 /// Stelle im Diagramm in CSS-Pixeln, gemessen von oben links
@@ -35,7 +35,7 @@ pub struct Size {
 }
 
 /// Wert zwischen `from` und `to`, `share` laeuft von 0 bis 1
-fn mix(from: f32, to: f32, share: f32) -> f32 {
+const fn mix(from: f32, to: f32, share: f32) -> f32 {
     from + (to - from) * share
 }
 
@@ -287,12 +287,13 @@ fn instances(
     scale: f32,
     line_width: f32,
     color: impl Fn(Color) -> [f32; 3],
-) -> Vec<Instance> {
+) -> Box<[Instance]> {
     let pad = PAD * scale;
     let x = |v: f32| pad + v * (width - 2.0 * pad);
     let y = |v: f32| pad + v * (height - 2.0 * pad);
-    let points: usize = curves.iter().flat_map(|c| &c.runs).map(Vec::len).sum();
-    let mut out = Vec::with_capacity(2 * points);
+    // Genau passend, damit am Ende nichts umkopiert wird
+    let count = |c: &Curve| c.pairs().count() * if c.fill > 0.0 { 2 } else { 1 };
+    let mut out = Vec::with_capacity(curves.iter().map(count).sum());
     for curve in curves {
         let [r, g, b] = color(curve.color);
         let mut push = |alpha: f32, radius: f32| {
@@ -309,7 +310,7 @@ fn instances(
         }
         push(1.0, line_width * scale / 2.0);
     }
-    out
+    out.into_boxed_slice()
 }
 
 /// "rgb(37, 125, 224)" wie vom Browser berechnet
@@ -322,7 +323,7 @@ fn parse_rgb(text: &str) -> [f32; 3] {
 
 /// Zeichnet die Kurven, die erste zuunterst
 #[component]
-pub fn Plot(curves: StoredValue<Vec<Curve>>, line_width: f32) -> impl IntoView {
+pub fn Plot(curves: StoredValue<Box<[Curve]>>, line_width: f32) -> impl IntoView {
     let renderer = expect_context::<RendererSignal>();
     move || match renderer.get() {
         Renderer::Starting => ().into_any(),
@@ -397,7 +398,7 @@ fn on_resize(canvas: NodeRef<html::Canvas>, run: impl Fn() + 'static) {
 }
 
 #[component]
-fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Vec<Curve>>, line_width: f32) -> impl IntoView {
+fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Box<[Curve]>>, line_width: f32) -> impl IntoView {
     let dark = expect_context::<crate::Dark>().0;
     let canvas = NodeRef::<html::Canvas>::new();
     let surface = StoredValue::new_local(None);

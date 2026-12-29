@@ -93,7 +93,7 @@ impl Panel {
         (self.w.unwrap_or(w), self.h.unwrap_or(h))
     }
 
-    pub fn steps(&self) -> Vec<(f64, Level)> {
+    pub fn steps(&self) -> Box<[(f64, Level)]> {
         let mut steps = vec![];
         if self.warn_below.is_some() || self.critical_below.is_some() {
             // Von unten nach oben: rot, gelb, gruen
@@ -113,7 +113,7 @@ impl Panel {
             steps.extend(self.warn.map(|v| (v, Level::Warn)));
             steps.extend(self.critical.map(|v| (v, Level::Critical)));
         }
-        steps
+        steps.into_boxed_slice()
     }
 
     fn prepare(&mut self, containers: &str) -> Result<(), &'static str> {
@@ -468,11 +468,11 @@ mod tests {
         let b = panel("query = 'x{name=~\"$containers\"}'\nwarn_below = 600").unwrap();
         let p = &b.list[0].rows[0].panels[0];
         assert_eq!(p.queries[0].query, "x{name=~\"a|b\"}");
-        assert_eq!(p.steps(), [(f64::MIN, Level::Warn), (600.0, Level::Good)]);
+        assert_eq!(*p.steps(), [(f64::MIN, Level::Warn), (600.0, Level::Good)]);
         assert_eq!(p.size(), (6, 5));
         let b = panel("query = 'x'\nwarn_below = 99\ncritical_below = 90").unwrap();
         assert_eq!(
-            b.list[0].rows[0].panels[0].steps(),
+            *b.list[0].rows[0].panels[0].steps(),
             [
                 (f64::MIN, Level::Critical),
                 (90.0, Level::Warn),

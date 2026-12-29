@@ -28,7 +28,7 @@ struct Response {
 }
 #[derive(Deserialize)]
 struct ResultData {
-    result: Vec<Sample>,
+    result: Box<[Sample]>,
 }
 #[derive(Deserialize)]
 struct Sample {
@@ -102,7 +102,7 @@ impl Prometheus {
         })
     }
 
-    async fn get(&self, path: &str, params: &[(&str, &str)]) -> Result<Vec<Sample>, String> {
+    async fn get(&self, path: &str, params: &[(&str, &str)]) -> Result<Box<[Sample]>, String> {
         let request = self
             .http
             .get(format!("{}/api/v1/{path}", self.url))
@@ -201,14 +201,14 @@ impl Prometheus {
             let query = q.query.replace("$rate", &format!("{window}s"));
             let instant = async {
                 if !want_now {
-                    return Ok(vec![]);
+                    return Ok(Box::default());
                 }
                 self.get("query", &[("query", &query), ("time", &now.to_string())])
                     .await
             };
             let range = async {
                 if !want_series {
-                    return Ok(vec![]);
+                    return Ok(Box::default());
                 }
                 let end = grid.start + (grid.len as i64 - 1) * grid.step;
                 self.get(
@@ -278,8 +278,8 @@ fn assign_colors(series: &mut [Series]) {
     }
 }
 
-fn points(sample: &Sample, grid: Grid) -> Vec<Option<f64>> {
-    let mut points = vec![None; grid.len];
+fn points(sample: &Sample, grid: Grid) -> Box<[Option<f64>]> {
+    let mut points = vec![None; grid.len].into_boxed_slice();
     for (time, value) in &sample.values {
         let index = (*time as i64 - grid.start) / grid.step;
         if let Some(point) = usize::try_from(index).ok().and_then(|i| points.get_mut(i)) {
@@ -302,7 +302,7 @@ fn fold_containers(series: Vec<Series>, containers: &[String], len: usize) -> Ve
         }
         let sum = rest.get_or_insert_with(|| Series {
             name: "Übrige".to_owned(),
-            points: vec![None; len],
+            points: vec![None; len].into_boxed_slice(),
             ..Series::default()
         });
         for (total, value) in sum.points.iter_mut().zip(s.points) {
@@ -390,7 +390,7 @@ mod tests {
     fn container_zusammenfassen() {
         let s = |name: &str, v| Series {
             name: name.into(),
-            points: vec![v, None],
+            points: Box::from([v, None]),
             ..Series::default()
         };
         let out = fold_containers(
@@ -412,6 +412,6 @@ mod tests {
                 ("Übrige", Color::Gray)
             ]
         );
-        assert_eq!(out[2].points, [Some(3.0), None]);
+        assert_eq!(*out[2].points, [Some(3.0), None]);
     }
 }

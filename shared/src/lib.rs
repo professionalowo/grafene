@@ -149,7 +149,7 @@ pub struct Panel {
     pub min: Option<f64>,
     pub max: Option<f64>,
     /// Ab welchem Wert welche Stufe gilt, aufsteigend. Leer = keine Bewertung
-    pub steps: Vec<(f64, Level)>,
+    pub steps: Box<[(f64, Level)]>,
     pub stacked: bool,
     pub by_container: bool,
     pub data: Data,
@@ -213,7 +213,7 @@ pub struct Series {
     pub query: usize,
     /// Farbe in dashboards.toml festgelegt, nicht automatisch
     pub fixed: bool,
-    pub points: Vec<Option<f64>>,
+    pub points: Box<[Option<f64>]>,
 }
 
 #[cfg(test)]
@@ -223,11 +223,11 @@ mod tests {
     #[test]
     fn stufen() {
         let p = Panel {
-            steps: vec![
+            steps: Box::from([
                 (f64::MIN, Level::Good),
                 (70.0, Level::Warn),
                 (90.0, Level::Critical),
-            ],
+            ]),
             ..Default::default()
         };
         assert_eq!(p.level(-5.0), Some(Level::Good));

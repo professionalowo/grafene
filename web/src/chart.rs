@@ -11,7 +11,7 @@ use wasm_bindgen::JsCast;
 const MAX_GAP: i64 = 240;
 
 /// Zerlegt die Messpunkte an Luecken in zusammenhaengende Stuecke
-fn runs(present: impl Iterator<Item = usize>, step: i64) -> Vec<Vec<usize>> {
+fn runs(present: impl Iterator<Item = usize>, step: i64) -> Box<[Vec<usize>]> {
     let mut out: Vec<Vec<usize>> = vec![];
     for i in present {
         match out.last_mut() {
@@ -25,14 +25,14 @@ fn runs(present: impl Iterator<Item = usize>, step: i64) -> Vec<Vec<usize>> {
             _ => out.push(vec![i]),
         }
     }
-    out
+    out.into_boxed_slice()
 }
 
 fn x(i: usize, len: usize) -> f32 {
     i as f32 / (len.max(2) - 1) as f32
 }
 
-fn curves(series: &[Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) -> Vec<Curve> {
+fn curves(series: &[Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) -> Box<[Curve]> {
     let any = |i: &usize| {
         series
             .iter()
@@ -88,10 +88,10 @@ fn day(d: &js_sys::Date) -> String {
 }
 
 /// Achsenbeschriftung an runden Ortszeiten: Position in Prozent und Text
-fn time_labels(grid: Grid) -> Vec<(f64, String)> {
+fn time_labels(grid: Grid) -> Box<[(f64, String)]> {
     let span = (grid.len as i64 - 1) * grid.step;
     if span <= 0 {
-        return vec![];
+        return Box::default();
     }
     let every = [
         600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172_800, 432_000,
@@ -398,11 +398,11 @@ pub fn Sparkline(series: Series) -> impl IntoView {
             floor: 1.0,
         })
     });
-    let curves = StoredValue::new(vec![Curve {
+    let curves = StoredValue::new(Box::from([Curve {
         color,
         fill: 0.0,
-        runs: vec![run.collect()],
-    }]);
+        runs: Box::from([run.collect()]),
+    }]));
     view! { <div class="spark"><Plot curves line_width=1.5 /></div> }
 }
 
