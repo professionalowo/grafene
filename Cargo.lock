@@ -794,6 +794,7 @@ dependencies = [
  "console_error_panic_hook",
  "gloo-net 0.8.0",
  "grafene-shared",
+ "itertools",
  "js-sys",
  "leptos",
  "serde",

@@ -1,5 +1,6 @@
 //! Achsen eines Diagramms: Wertebereich, runde Beschriftungen und Uhrzeiten.
 use grafene_shared::{Grid, Panel, Series, format::ticks};
+use itertools::Itertools;
 
 /// Senkrechte Achse mit runden Werten, der erste ist unten und der letzte oben
 pub struct Axis {
@@ -23,20 +24,14 @@ impl Axis {
 
 /// Kleinster und groesster Wert, gestapelt zaehlt die Summe. Ganz ohne Werte beides 0
 fn bounds(series: &[&Series], grid: Grid, stacked: bool) -> (f64, f64) {
-    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for i in 0..grid.len {
-        let values = series.iter().filter_map(|s| s.value(i));
-        if stacked {
-            hi = hi.max(values.sum());
-            lo = lo.min(0.0);
-        } else {
-            for v in values {
-                lo = lo.min(v);
-                hi = hi.max(v);
-            }
-        }
+    if stacked {
+        let sum = |i| series.iter().filter_map(|s| s.value(i)).sum();
+        return (0.0, (0..grid.len).map(sum).fold(0.0, f64::max));
     }
-    if lo > hi { (0.0, 0.0) } else { (lo, hi) }
+    let values = series
+        .iter()
+        .flat_map(|s| (0..grid.len).filter_map(|i| s.value(i)));
+    values.minmax().into_option().unwrap_or_default()
 }
 
 pub fn date(time: i64) -> js_sys::Date {

@@ -4,6 +4,7 @@ use crate::{
     plot::{Curve, Plot, Point, Position, hit},
 };
 use grafene_shared::{Color, Grid, Panel, Series, Size, format::format};
+use itertools::Itertools;
 use leptos::{ev, prelude::*};
 use std::sync::Arc;
 use wasm_bindgen::JsCast;
@@ -110,9 +111,10 @@ fn entries<'a>(series: &[&'a Series], i: usize) -> Vec<Entry<'a>> {
         let value = series.value(i)?;
         Some(Entry { value, series })
     };
-    let mut entries: Vec<_> = series.iter().filter_map(entry).collect();
-    entries.sort_by(|a, b| b.value.total_cmp(&a.value));
+    let entries = series.iter().filter_map(entry);
     entries
+        .sorted_by(|a, b| b.value.total_cmp(&a.value))
+        .collect()
 }
 
 /// Stelle der Maus im angeklickten Element und dessen Groesse
@@ -364,11 +366,8 @@ fn Lines(
 /// Kleiner Verlauf ohne Achsen
 pub fn sparkline(series: &Series) -> impl IntoView + use<> {
     let len = series.points.len();
-    let values = || (0..len).filter_map(|i| series.value(i));
-    let (lo, hi) = (
-        values().fold(f64::INFINITY, f64::min),
-        values().fold(f64::NEG_INFINITY, f64::max),
-    );
+    let values = (0..len).filter_map(|i| series.value(i));
+    let (lo, hi) = values.minmax().into_option().unwrap_or_default();
     let y = |v: f64| {
         if hi > lo {
             0.93 - (v - lo) / (hi - lo) * 0.86
