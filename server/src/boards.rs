@@ -5,8 +5,9 @@ use std::{
     collections::{HashMap, HashSet},
     io::Write,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
 };
+use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
 /// Gilt, wenn in der Config keine eigene Datei angegeben ist
 const BUILT_IN: &str = include_str!("../../dashboards.toml");
@@ -19,6 +20,16 @@ pub struct Boards {
     pub containers: Vec<String>,
     #[serde(rename = "dashboard")]
     pub list: Vec<Board>,
+}
+
+impl Boards {
+    fn position(&self, uid: &str) -> Option<usize> {
+        self.list.iter().position(|b| b.uid == uid)
+    }
+
+    pub fn find(&self, uid: &str) -> Option<&Board> {
+        self.list.iter().find(|b| b.uid == uid)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -116,15 +127,31 @@ impl Panel {
         steps.into_boxed_slice()
     }
 
+    /// Bringt `query` und `queries` auf eine Form und prueft alles, was TOML allein nicht prueft
     fn prepare(&mut self, containers: &str) -> Result<(), &'static str> {
+        self.collect_queries()?;
+        for q in &mut self.queries {
+            q.query = q.query.replace("$containers", containers);
+        }
+        self.check_colors()?;
+        self.check_limits()?;
+        let (w, h) = self.size();
+        if !(1..=24).contains(&w) || !(1..=40).contains(&h) {
+            return Err("w muss 1-24 sein und h 1-40");
+        }
+        if matches!((self.min, self.max), (Some(min), Some(max)) if min >= max) {
+            return Err("min muss kleiner sein als max");
+        }
+        Ok(())
+    }
+
+    fn collect_queries(&mut self) -> Result<(), &'static str> {
         match (self.query.take(), self.queries.is_empty()) {
-            (Some(query), true) => {
-                self.queries.push(Query {
-                    query,
-                    legend: self.legend.take().unwrap_or_default(),
-                    color: self.color.take(),
-                });
-            }
+            (Some(query), true) => self.queries.push(Query {
+                query,
+                legend: self.legend.take().unwrap_or_default(),
+                color: self.color.take(),
+            }),
             (None, false) if self.legend.is_none() && self.color.is_none() => {}
             (None, false) => {
                 return Err("legend und color gehoeren bei queries in die einzelnen Eintraege");
@@ -132,40 +159,32 @@ impl Panel {
             (Some(_), false) => return Err("entweder query oder queries angeben, nicht beides"),
             (None, true) => return Err("query fehlt"),
         }
-        for q in &mut self.queries {
-            q.query = q.query.replace("$containers", containers);
-        }
-        if (!self.colors.is_empty() || self.queries.iter().any(|q| q.color.is_some()))
-            && (self.by_container || !matches!(self.kind, Kind::Chart | Kind::Stat))
-        {
+        Ok(())
+    }
+
+    fn check_colors(&self) -> Result<(), &'static str> {
+        let colored = !self.colors.is_empty() || self.queries.iter().any(|q| q.color.is_some());
+        let allowed = !self.by_container && matches!(self.kind, Kind::Chart | Kind::Stat);
+        if colored && !allowed {
             return Err(
                 "color und colors gehen nur bei chart und stat, und nicht mit by_container",
             );
         }
-        let limits = [
-            self.warn,
-            self.critical,
-            self.warn_below,
-            self.critical_below,
-        ];
+        Ok(())
+    }
+
+    fn check_limits(&self) -> Result<(), &'static str> {
+        let above = [self.warn, self.critical];
+        let below = [self.warn_below, self.critical_below];
         // TOML kennt nan und inf, JSON nicht: Der Browser koennte das Dashboard nicht lesen
-        if limits.iter().flatten().any(|v| !v.is_finite()) {
+        if above.iter().chain(&below).flatten().any(|v| !v.is_finite()) {
             return Err("warn und critical muessen normale Zahlen sein");
         }
-        let above = self.warn.is_some() || self.critical.is_some();
-        let below = self.warn_below.is_some() || self.critical_below.is_some();
-        if above && below {
+        if above.iter().any(Option::is_some) && below.iter().any(Option::is_some) {
             return Err("warn/critical und warn_below/critical_below nicht mischen");
         }
         if self.steps().windows(2).any(|s| s[0].0 >= s[1].0) {
             return Err("critical muss strenger sein als warn");
-        }
-        let (w, h) = self.size();
-        if !(1..=24).contains(&w) || !(1..=40).contains(&h) {
-            return Err("w muss 1-24 sein und h 1-40");
-        }
-        if matches!((self.min, self.max), (Some(min), Some(max)) if min >= max) {
-            return Err("min muss kleiner sein als max");
         }
         Ok(())
     }
@@ -204,50 +223,41 @@ fn parse(text: &str) -> Result<Boards, String> {
 
 const CHANGED: &str = "Der Eintrag wurde inzwischen geändert, bitte die Seite neu laden";
 
-/// Ersetzt nur den Titel, der Rest der Datei bleibt Zeichen fuer Zeichen gleich
-fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, String> {
-    let title = change.new.trim();
-    if title.is_empty() || title.chars().count() > 100 || title.chars().any(char::is_control) {
-        return Err("Der Name muss 1 bis 100 Zeichen lang sein".into());
-    }
-    let boards = parse(text).map_err(|e| format!("dashboards.toml ist fehlerhaft: {e}"))?;
-    let board = boards
-        .list
-        .iter()
-        .position(|b| b.uid == uid)
-        .ok_or(CHANGED)?;
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-    let place = doc.get_mut("dashboard").and_then(|i| {
-        let board = i.get_mut(board)?;
-        match change.target {
-            Target::Dashboard => Some(board),
-            Target::Row(row) => board.get_mut("row")?.get_mut(row),
-            Target::Panel { row, index } => {
-                let row = board.get_mut("row")?.get_mut(row)?;
-                row.get_mut("panel")?.get_mut(index)
-            }
+/// Die Datei vor einer Aenderung, zum Nachschlagen
+fn parse_current(text: &str) -> Result<Boards, String> {
+    parse(text).map_err(|e| format!("dashboards.toml ist fehlerhaft: {e}"))
+}
+
+/// Dieselbe Datei zum Bearbeiten, mit allen Kommentaren und Abstaenden
+fn parse_document(text: &str) -> Result<DocumentMut, String> {
+    text.parse().map_err(|e| format!("{e}"))
+}
+
+/// Die Stelle in der Datei, `board` ist der Platz des Dashboards
+fn find(doc: &mut DocumentMut, board: usize, target: Target) -> Option<&mut Item> {
+    let board = doc.get_mut("dashboard")?.get_mut(board)?;
+    match target {
+        Target::Dashboard => Some(board),
+        Target::Row(row) => board.get_mut("row")?.get_mut(row),
+        Target::Panel { row, index } => {
+            let row = board.get_mut("row")?.get_mut(row)?;
+            row.get_mut("panel")?.get_mut(index)
         }
-    });
-    let value = place
-        .and_then(|i| i.get_mut("title")?.as_value_mut())
-        .filter(|v| v.as_str() == Some(&change.old))
-        .ok_or(CHANGED)?;
-    // Decor sind Leerzeichen und Kommentare um den Wert
+    }
+}
+
+/// Ersetzt nur den Wert. Leerzeichen und Kommentare drumherum (Decor) bleiben
+fn set_value(value: &mut Value, new: &str) {
     let decor = value.decor().clone();
-    *value = title.into();
+    *value = new.into();
     *value.decor_mut() = decor;
-    Ok(doc.to_string())
 }
 
 /// Setzt oder entfernt (None) einen Eintrag, ohne den Rest der Tabelle anzufassen
-fn set_entry(table: &mut toml_edit::Item, key: &str, value: Option<&str>) -> Option<()> {
+fn set_entry(table: &mut Item, key: &str, value: Option<&str>) -> Option<()> {
     let entries = table.as_table_like_mut()?;
-    match (value, entries.get_mut(key).and_then(|i| i.as_value_mut())) {
-        (Some(new), Some(old)) => {
-            let decor = old.decor().clone();
-            *old = new.into();
-            *old.decor_mut() = decor;
-        }
+    match (value, entries.get_mut(key).and_then(Item::as_value_mut)) {
+        (Some(new), Some(old)) => set_value(old, new),
         (Some(new), None) => {
             entries.insert(key, toml_edit::value(new));
         }
@@ -262,82 +272,95 @@ fn set_entry(table: &mut toml_edit::Item, key: &str, value: Option<&str>) -> Opt
     Some(())
 }
 
+/// Ersetzt nur den Titel, der Rest der Datei bleibt Zeichen fuer Zeichen gleich
+fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, String> {
+    let title = change.new.trim();
+    if title.is_empty() || title.chars().count() > 100 || title.chars().any(char::is_control) {
+        return Err("Der Name muss 1 bis 100 Zeichen lang sein".into());
+    }
+    let board = parse_current(text)?.position(uid).ok_or(CHANGED)?;
+    let mut doc = parse_document(text)?;
+    let value = find(&mut doc, board, change.target)
+        .and_then(|i| i.get_mut("title")?.as_value_mut())
+        .filter(|v| v.as_str() == Some(&change.old))
+        .ok_or(CHANGED)?;
+    set_value(value, title);
+    Ok(doc.to_string())
+}
+
 /// Aendert die Farbe einer Kurve. Wo sie steht, haengt von der Art der Abfrage ab
 fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<String, String> {
-    let boards = parse(text).map_err(|e| format!("dashboards.toml ist fehlerhaft: {e}"))?;
-    let (board, def) = boards
-        .list
-        .iter()
-        .enumerate()
-        .find(|(_, b)| b.uid == uid)
-        .ok_or(CHANGED)?;
-    let panel = def
+    let boards = parse_current(text)?;
+    let board = boards.position(uid).ok_or(CHANGED)?;
+    let panel = boards.list[board]
         .rows
         .get(change.row)
         .and_then(|r| r.panels.get(change.index))
         .filter(|p| p.title == change.title)
         .ok_or(CHANGED)?;
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-
+    let mut doc = parse_document(text)?;
     if panel.by_container {
-        // Der Platz in der Liste ist die Farbe: mit dem bisherigen Besitzer tauschen
-        let list = &boards.containers;
-        let from = list
-            .iter()
-            .position(|c| *c == change.series)
-            .ok_or("Nur Container aus der Liste containers haben eine eigene Farbe")?;
-        let to = Color::auto()
-            .position(|c| Some(c) == change.color)
-            .filter(|to| *to < list.len())
-            .ok_or("Diese Farbe ist erst frei, wenn mehr Container in der Liste stehen")?;
-        let items = doc["containers"].as_array_mut().ok_or(CHANGED)?;
-        for (place, name) in [(from, &list[to]), (to, &list[from])] {
-            let item = items.get_mut(place).ok_or(CHANGED)?;
-            let decor = item.decor().clone();
-            *item = name.as_str().into();
-            *item.decor_mut() = decor;
-        }
-        return Ok(doc.to_string());
-    }
-
-    if !matches!(panel.kind, Kind::Chart | Kind::Stat) {
+        swap_containers(&mut doc, &boards.containers, change)?;
+    } else if matches!(panel.kind, Kind::Chart | Kind::Stat) {
+        let query = panel.queries.get(change.query).ok_or(CHANGED)?;
+        let target = Target::Panel {
+            row: change.row,
+            index: change.index,
+        };
+        find(&mut doc, board, target)
+            .and_then(|item| set_series_color(item, query, change))
+            .ok_or(CHANGED)?;
+    } else {
         return Err("Farben gibt es nur bei Verläufen".into());
     }
-    let query = panel.queries.get(change.query).ok_or(CHANGED)?;
-    let color = change.color.map(Color::name);
-    let item = doc
-        .get_mut("dashboard")
-        .and_then(|i| i.get_mut(board)?.get_mut("row"))
-        .and_then(|i| i.get_mut(change.row)?.get_mut("panel"))
-        .and_then(|i| i.get_mut(change.index))
-        .ok_or(CHANGED)?;
-    let done = if query.legend.contains("{{") {
-        // Die Abfrage kann mehrere Kurven liefern, deshalb nach Beschriftung
-        if item.get("colors").is_none() {
-            item["colors"] = toml_edit::value(toml_edit::InlineTable::new());
-        }
-        let done = set_entry(&mut item["colors"], &change.series, color);
-        if item["colors"].as_table_like().is_some_and(|t| t.is_empty()) {
-            set_entry(item, "colors", None);
-        }
-        done
-    } else if item.get("queries").is_some() {
-        item.get_mut("queries")
-            .and_then(|q| q.get_mut(change.query))
-            .and_then(|q| match q {
-                // Eintraege in [...] sind Werte, bei [[...]] eigene Tabellen
-                toml_edit::Item::Value(_) | toml_edit::Item::Table(_) => {
-                    set_entry(q, "color", color)
-                }
-                _ => None,
-            })
-    } else {
-        set_entry(item, "color", color)
-    };
-    done.ok_or(CHANGED)?;
     let new = doc.to_string();
     parse(&new).map_err(|e| format!("Die Änderung wäre ungültig: {e}"))?;
     Ok(new)
+}
+
+/// Der Platz in der Liste ist die Farbe: mit dem bisherigen Besitzer tauschen
+fn swap_containers(
+    doc: &mut DocumentMut,
+    names: &[String],
+    change: &Recolor,
+) -> Result<(), &'static str> {
+    let from = names
+        .iter()
+        .position(|name| *name == change.series)
+        .ok_or("Nur Container aus der Liste containers haben eine eigene Farbe")?;
+    let to = Color::auto()
+        .position(|color| Some(color) == change.color)
+        .filter(|to| *to < names.len())
+        .ok_or("Diese Farbe ist erst frei, wenn mehr Container in der Liste stehen")?;
+    let items = doc["containers"].as_array_mut().ok_or(CHANGED)?;
+    for (place, name) in [(from, &names[to]), (to, &names[from])] {
+        set_value(items.get_mut(place).ok_or(CHANGED)?, name);
+    }
+    Ok(())
+}
+
+fn set_series_color(panel: &mut Item, query: &Query, change: &Recolor) -> Option<()> {
+    let color = change.color.map(Color::name);
+    if query.legend.contains("{{") {
+        // Die Abfrage kann mehrere Kurven liefern, deshalb nach Beschriftung
+        if panel.get("colors").is_none() {
+            panel["colors"] = toml_edit::value(InlineTable::new());
+        }
+        let colors = &mut panel["colors"];
+        set_entry(colors, &change.series, color)?;
+        if colors.as_table_like()?.is_empty() {
+            set_entry(panel, "colors", None)?;
+        }
+        return Some(());
+    }
+    if panel.get("queries").is_none() {
+        return set_entry(panel, "color", color);
+    }
+    match panel.get_mut("queries")?.get_mut(change.query)? {
+        // Eintraege in [...] sind Werte, bei [[...]] eigene Tabellen
+        query @ (Item::Value(_) | Item::Table(_)) => set_entry(query, "color", color),
+        _ => None,
+    }
 }
 
 /// Erst daneben schreiben, dann ersetzen: So ist die Datei nie halb geschrieben
@@ -366,8 +389,43 @@ pub struct Store {
 
 struct State {
     text: String,
-    boards: Arc<Boards>,
-    error: Option<String>,
+    current: Current,
+}
+
+/// Aktuelle Dashboards und, falls die Datei gerade kaputt ist, der Grund
+#[derive(Clone)]
+pub struct Current {
+    pub boards: Arc<Boards>,
+    pub error: Option<String>,
+}
+
+impl State {
+    fn reload(&mut self, path: &Path) {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) if text == self.text => return,
+            Ok(text) => text,
+            Err(e) => {
+                // Text vergessen, damit die Datei nach ihrer Rueckkehr sicher neu gelesen wird
+                self.text.clear();
+                self.current.error = Some(format!("{}: {e}", path.display()));
+                return;
+            }
+        };
+        match parse(&text) {
+            Ok(boards) => {
+                println!("{} neu geladen", path.display());
+                self.current = Current {
+                    boards: Arc::new(boards),
+                    error: None,
+                };
+            }
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                self.current.error = Some(e);
+            }
+        }
+        self.text = text;
+    }
 }
 
 impl Store {
@@ -384,10 +442,16 @@ impl Store {
             path,
             state: Mutex::new(State {
                 text,
-                boards: Arc::new(boards),
-                error: None,
+                current: Current {
+                    boards: Arc::new(boards),
+                    error: None,
+                },
             }),
         })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub const fn editable(&self) -> bool {
@@ -408,7 +472,7 @@ impl Store {
             .as_ref()
             .ok_or("Die eingebauten Dashboards lassen sich nicht ändern")?;
         // Gesperrt bis zum Schluss, damit sich zwei Aenderungen nicht ueberschreiben
-        let _state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let _state = self.lock();
         let failed = |e: std::io::Error| {
             eprintln!("{}: {e}", path.display());
             format!("dashboards.toml lässt sich nicht speichern: {e}")
@@ -417,34 +481,13 @@ impl Store {
         replace(path, &change(&text)?).map_err(failed)
     }
 
-    /// Aktuelle Dashboards und, falls die Datei gerade kaputt ist, der Grund
-    pub fn get(&self) -> (Arc<Boards>, Option<String>) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+    /// Liest die Datei neu ein, wenn sie sich geaendert hat
+    pub fn get(&self) -> Current {
+        let mut state = self.lock();
         if let Some(path) = &self.path {
-            match std::fs::read_to_string(path) {
-                Ok(text) if text == state.text => {}
-                Ok(text) => {
-                    match parse(&text) {
-                        Ok(boards) => {
-                            println!("{} neu geladen", path.display());
-                            state.boards = Arc::new(boards);
-                            state.error = None;
-                        }
-                        Err(e) => {
-                            eprintln!("{}: {e}", path.display());
-                            state.error = Some(e);
-                        }
-                    }
-                    state.text = text;
-                }
-                Err(e) => {
-                    // Text vergessen, damit die Datei nach ihrer Rueckkehr sicher neu gelesen wird
-                    state.text.clear();
-                    state.error = Some(format!("{}: {e}", path.display()));
-                }
-            }
+            state.reload(path);
         }
-        (state.boards.clone(), state.error.clone())
+        state.current.clone()
     }
 }
 
@@ -667,14 +710,14 @@ by_container = true
         let path = std::env::temp_dir().join(format!("grafene-name-{}.toml", std::process::id()));
         std::fs::write(&path, BUILT_IN).unwrap();
         let store = Store::open(Some(path.clone())).unwrap();
-        let old = store.get().0.list[0].rows[0].panels[1].title.clone();
+        let old = store.get().boards.list[0].rows[0].panels[1].title.clone();
         let change = Rename {
             target: Target::Panel { row: 0, index: 1 },
             old: old.clone(),
             new: "Umbenannt".into(),
         };
         store.rename("uebersicht", &change).unwrap();
-        let (boards, error) = store.get();
+        let Current { boards, error } = store.get();
         assert!(boards.list[0].rows[0].panels[1].title == "Umbenannt" && error.is_none());
         let saved = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
@@ -691,13 +734,13 @@ by_container = true
         std::fs::write(&path, BUILT_IN).unwrap();
         let store = Store::open(Some(path.clone())).unwrap();
         std::fs::write(&path, "kaputt").unwrap();
-        let (boards, error) = store.get();
+        let Current { boards, error } = store.get();
         assert!(boards.list.len() == 5 && error.is_some());
         std::fs::write(&path, BUILT_IN.replacen("title = \"", "title = \"Neu", 1)).unwrap();
-        let (boards, error) = store.get();
+        let Current { boards, error } = store.get();
         assert!(boards.list[0].title.starts_with("Neu") && error.is_none());
         std::fs::remove_file(&path).unwrap();
-        let (boards, error) = store.get();
+        let Current { boards, error } = store.get();
         assert!(boards.list[0].title.starts_with("Neu") && error.is_some());
     }
 }

@@ -151,7 +151,7 @@ async fn list(State(app): State<App>) -> Json<Box<[BoardInfo]>> {
         uid: b.uid.clone(),
         title: b.title.clone(),
     };
-    Json(app.boards.get().0.list.iter().map(info).collect())
+    Json(app.boards.get().boards.list.iter().map(info).collect())
 }
 
 #[derive(Deserialize)]
@@ -168,15 +168,12 @@ async fn board(
     if !RANGES.iter().any(|(seconds, _)| *seconds == range) {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let (boards, config_error) = app.boards.get();
-    let def = boards
-        .list
-        .iter()
-        .find(|b| b.uid == uid)
-        .ok_or(StatusCode::NOT_FOUND)?;
+    let current = app.boards.get();
+    let boards = &current.boards;
+    let def = boards.find(&uid).ok_or(StatusCode::NOT_FOUND)?;
     let board = app.prometheus.board(def, &boards.containers, range).await;
     Ok(Json(Board {
-        config_error,
+        config_error: current.error,
         editable: app.boards.editable(),
         ..board
     }))
