@@ -35,19 +35,23 @@ pub struct Size {
 
 /// Welche Kurve liegt an dieser Stelle?
 /// Zuerst zaehlt die naechste Linie, danach die Flaeche, in der die Stelle liegt
-pub fn hit(curves: &[Curve], at: Position, size: Size) -> Option<usize> {
+pub fn hit(
+    curves: &[Curve],
+    Position { x, y }: Position,
+    Size { width, height }: Size,
+) -> Option<usize> {
     const REACH: f32 = 8.0;
     let distance = |a: &Point, z: &Point| {
-        let (ax, ay) = (a.x * size.width - at.x, a.y * size.height - at.y);
-        let (dx, dy) = ((z.x - a.x) * size.width, (z.y - a.y) * size.height);
+        let (ax, ay) = (a.x * width - x, a.y * height - y);
+        let (dx, dy) = ((z.x - a.x) * width, (z.y - a.y) * height);
         let along = -(ax * dx + ay * dy) / (dx * dx + dy * dy).max(1e-6);
         let along = along.clamp(0.0, 1.0);
         (ax + dx * along).hypot(ay + dy * along)
     };
     let inside = |a: &Point, z: &Point| {
-        let share = (at.x / size.width - a.x) / (z.x - a.x);
-        let mix = |from: f32, to: f32| (from + (to - from) * share) * size.height;
-        (0.0..=1.0).contains(&share) && (mix(a.y, z.y)..=mix(a.floor, z.floor)).contains(&at.y)
+        let share = (x / width - a.x) / (z.x - a.x);
+        let mix = |from: f32, to: f32| (from + (to - from) * share) * height;
+        (0.0..=1.0).contains(&share) && (mix(a.y, z.y)..=mix(a.floor, z.floor)).contains(&y)
     };
     // Die letzte Kurve liegt obenauf und gewinnt bei Gleichstand
     let top_down = || curves.iter().enumerate().rev();
