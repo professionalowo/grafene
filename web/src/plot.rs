@@ -428,13 +428,13 @@ fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Box<[Curve]>>, line_width: f32) -> 
     view! { <canvas node_ref=canvas aria-hidden="true"></canvas> }
 }
 
-fn line(points: impl Iterator<Item = Position>) -> String {
-    let mut d = String::new();
-    for (i, Position { x, y }) in points.enumerate() {
-        let command = if i == 0 { "M" } else { "L" };
-        let _ = write!(d, "{command}{:.1} {:.1}", x * 1000.0, y * 1000.0);
+/// Haengt eine Linie an den Pfad an. `command` ist der Befehl zum ersten Punkt: "M" springt hin,
+/// "L" zieht die Linie von der letzten Stelle weiter
+fn line(path: &mut String, mut command: char, points: impl Iterator<Item = Position>) {
+    for Position { x, y } in points {
+        let _ = write!(path, "{command}{:.1} {:.1}", x * 1000.0, y * 1000.0);
+        command = 'L';
     }
-    d
 }
 
 fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
@@ -443,14 +443,18 @@ fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
         .map(|curve| {
             let (mut stroke, mut area) = (String::new(), String::new());
             for run in &curve.runs {
-                let upper = line(run.iter().map(|p| Position { x: p.x, y: p.y }));
-                stroke.push_str(&upper);
+                let start = stroke.len();
+                let upper = run.iter().map(|p| Position { x: p.x, y: p.y });
+                line(&mut stroke, 'M', upper);
                 if run.len() == 1 {
                     // Strich der Laenge 0 ergibt einen Punkt
                     stroke.push_str("h0");
                 } else if curve.fill > 0.0 {
-                    let lower = line(run.iter().rev().map(|p| Position { x: p.x, y: p.floor }));
-                    let _ = write!(area, "{upper}L{}Z", &lower[1..]);
+                    // Oben hin wie die Linie, unten zurueck
+                    area.push_str(&stroke[start..]);
+                    let lower = run.iter().rev().map(|p| Position { x: p.x, y: p.floor });
+                    line(&mut area, 'L', lower);
+                    area.push('Z');
                 }
             }
             let color = curve.color.css();
