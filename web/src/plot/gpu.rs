@@ -1,8 +1,5 @@
 //! Zeichnet die Kurven mit WebGPU auf ein Canvas.
-use super::{
-    Renderer, RendererSignal,
-    geometry::{Curve, mix},
-};
+use super::geometry::{Curve, mix};
 use grafene_shared::{Color, Size};
 use leptos::{html, prelude::*};
 use std::rc::Rc;
@@ -37,7 +34,8 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    pub(super) async fn new(renderer: RendererSignal) -> Result<Self, String> {
+    /// `lost` laeuft, wenn die Grafikkarte spaeter ausfaellt, etwa nach einem Absturz des Treibers
+    pub async fn new(lost: impl Fn() + Send + 'static) -> Result<Self, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions::default())
@@ -47,10 +45,7 @@ impl Gpu {
             .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| e.to_string())?;
-        // Etwa nach einem Absturz des Grafiktreibers
-        device.set_device_lost_callback(move |_, _| {
-            renderer.0.try_set(Renderer::Svg);
-        });
+        device.set_device_lost_callback(move |_, _| lost());
         let module = device.create_shader_module(wgpu::include_wgsl!("plot.wgsl"));
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,

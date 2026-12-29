@@ -24,7 +24,10 @@ pub struct RendererSignal(RwSignal<Renderer, LocalStorage>);
 pub fn start_renderer() -> RendererSignal {
     let renderer = RendererSignal(RwSignal::new_local(Renderer::Starting));
     spawn_local(async move {
-        let next = match Gpu::new(renderer).await {
+        let lost = move || {
+            renderer.0.try_set(Renderer::Svg);
+        };
+        let next = match Gpu::new(lost).await {
             Ok(gpu) => Renderer::WebGpu(Rc::new(gpu)),
             Err(e) => {
                 leptos::logging::log!("WebGPU nicht verfuegbar, zeichne mit SVG: {e}");
