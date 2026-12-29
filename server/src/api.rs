@@ -110,13 +110,22 @@ impl IntoResponse for EditError {
     }
 }
 
+/// Speichert in einem eigenen Thread. Der einzige andere bearbeitet solange weiter Anfragen
+async fn save(
+    change: impl FnOnce() -> Result<(), EditError> + Send + 'static,
+) -> Result<StatusCode, EditError> {
+    tokio::task::spawn_blocking(change)
+        .await
+        .map_err(|e| EditError::Storage(e.into()))??;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn rename(
     State(app): State<Arc<App>>,
     Path(uid): Path<String>,
     Json(change): Json<Rename>,
 ) -> Result<StatusCode, EditError> {
-    app.boards.rename(&uid, &change)?;
-    Ok(StatusCode::NO_CONTENT)
+    save(move || app.boards.rename(&uid, &change)).await
 }
 
 async fn recolor(
@@ -124,6 +133,5 @@ async fn recolor(
     Path(uid): Path<String>,
     Json(change): Json<Recolor>,
 ) -> Result<StatusCode, EditError> {
-    app.boards.recolor(&uid, &change)?;
-    Ok(StatusCode::NO_CONTENT)
+    save(move || app.boards.recolor(&uid, &change)).await
 }

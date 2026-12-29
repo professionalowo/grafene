@@ -35,6 +35,9 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
 pub struct Store {
     path: Option<PathBuf>,
     state: Mutex<State>,
+    /// Belegt, solange eine Aenderung gespeichert wird. Getrennt von `state`, damit `get` nicht
+    /// auf die Festplatte warten muss
+    editing: Mutex<()>,
 }
 
 struct State {
@@ -125,6 +128,7 @@ impl Store {
                     error: None,
                 },
             }),
+            editing: Mutex::default(),
         })
     }
 
@@ -144,13 +148,14 @@ impl Store {
         self.edit(|text| set_color(text, uid, change))
     }
 
+    /// Wartet auf die Festplatte, deshalb nicht direkt aus async aufrufen
     fn edit(
         &self,
         change: impl FnOnce(&str) -> Result<String, EditError>,
     ) -> Result<(), EditError> {
         let path = self.path.as_ref().ok_or(EditError::ReadOnly)?;
         // Gesperrt bis zum Schluss, damit sich zwei Aenderungen nicht ueberschreiben
-        let _state = self.lock();
+        let _editing = self.editing.lock().unwrap_or_else(|e| e.into_inner());
         let failed = |e: std::io::Error| {
             eprintln!("{}: {e}", path.display());
             EditError::Storage(e)
@@ -194,6 +199,30 @@ mod tests {
             BUILT_IN
         );
         assert!(!path.with_extension("toml.neu").exists());
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn gleichzeitig_umbenennen() {
+        let path = std::env::temp_dir().join(format!("grafene-viele-{}.toml", std::process::id()));
+        std::fs::write(&path, BUILT_IN).unwrap();
+        let store = Store::open(Some(path.clone())).unwrap();
+        let boards = store.get().boards;
+        std::thread::scope(|scope| {
+            for board in &boards.list {
+                let change = Rename {
+                    target: Target::Dashboard,
+                    old: board.title.to_string(),
+                    new: format!("Neu {}", board.uid),
+                };
+                let store = &store;
+                scope.spawn(move || store.rename(&board.uid, &change).unwrap());
+            }
+        });
+        // Keine Aenderung hat eine andere ueberschrieben
+        for board in &store.get().boards.list {
+            assert_eq!(*board.title, format!("Neu {}", board.uid));
+        }
         std::fs::remove_file(&path).unwrap();
     }
 
