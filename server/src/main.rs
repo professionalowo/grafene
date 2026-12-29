@@ -66,7 +66,8 @@ fn config() -> Result<Config, Box<dyn Error>> {
     Ok(config)
 }
 
-#[tokio::main]
+// Ein Thread reicht: grafene wartet fast nur auf Prometheus. Jeder weitere kostet Speicher
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let config = config()?;
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
