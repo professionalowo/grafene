@@ -1,6 +1,6 @@
 //! Ein Passwort aus der Config, danach eine zufaellige Sitzung im Cookie.
 //! Sitzungen liegen nur im RAM: Nach einem Neustart meldet man sich neu an.
-use crate::App;
+use crate::api::App;
 use axum::{
     Json,
     extract::{Request, State},
