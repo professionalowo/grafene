@@ -134,6 +134,25 @@ fn grid(now: i64, range: u32) -> Grid {
     }
 }
 
+#[derive(Debug)]
+pub enum PrometheusError {
+    Unreachable,
+    Unexpected,
+    Empty,
+    Query(String),
+}
+
+impl fmt::Display for PrometheusError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unreachable => "Prometheus nicht erreichbar",
+            Self::Unexpected => "Unerwartete Antwort von Prometheus",
+            Self::Empty => "Leere Antwort von Prometheus",
+            Self::Query(message) => message,
+        })
+    }
+}
+
 impl Prometheus {
     pub fn new(url: &str) -> reqwest::Result<Self> {
         let http = reqwest::Client::builder()
@@ -153,7 +172,7 @@ impl Prometheus {
         path: &str,
         params: &[(&str, &str)],
         read: impl FnOnce(&[Sample]) -> serde_json::Result<T>,
-    ) -> Result<T, String> {
+    ) -> Result<T, PrometheusError> {
         // Schlaegt nur fehl, wenn die Semaphore geschlossen wird, und das passiert nie
         let _slot = self.slots.acquire().await;
         let request = self
@@ -162,22 +181,27 @@ impl Prometheus {
             .query(params);
         let response = request.send().await.map_err(|e| {
             eprintln!("Prometheus: {e:?}");
-            "Prometheus nicht erreichbar".to_owned()
+            PrometheusError::Unreachable
         })?;
         let unexpected = |e: &dyn fmt::Debug| {
             eprintln!("Prometheus: {e:?}");
-            "Unerwartete Antwort von Prometheus".to_owned()
+            PrometheusError::Unexpected
         };
         let body = response.bytes().await.map_err(|e| unexpected(&e))?;
         let response: Response = serde_json::from_slice(&body).map_err(|e| unexpected(&e))?;
         match (response.data, response.error) {
             (Some(data), None) => read(&data.result).map_err(|e| unexpected(&e)),
-            (_, error) => Err(error.unwrap_or_else(|| "Leere Antwort von Prometheus".to_owned())),
+            (_, error) => Err(error.map_or(PrometheusError::Empty, PrometheusError::Query)),
         }
     }
 
     /// Werte zu einem Zeitpunkt
-    async fn instant(&self, query: &str, legend: &str, now: i64) -> Result<Box<[Reading]>, String> {
+    async fn instant(
+        &self,
+        query: &str,
+        legend: &str,
+        now: i64,
+    ) -> Result<Box<[Reading]>, PrometheusError> {
         let params = [("query", query), ("time", &now.to_string())];
         let reading = |sample: &Sample| {
             Some(Reading {
@@ -192,7 +216,12 @@ impl Prometheus {
     }
 
     /// Verlauf ueber die ganze Zeitachse
-    async fn range(&self, query: &str, legend: &str, grid: Grid) -> Result<Box<[Series]>, String> {
+    async fn range(
+        &self,
+        query: &str,
+        legend: &str,
+        grid: Grid,
+    ) -> Result<Box<[Series]>, PrometheusError> {
         let params = [
             ("query", query),
             ("start", &grid.start.to_string()),
@@ -244,7 +273,7 @@ impl Prometheus {
         let data = self.data(def, scope).await.unwrap_or_else(|error| {
             eprintln!("Panel \"{}\": {error}", def.title);
             Data {
-                error: Some(error),
+                error: Some(error.to_string()),
                 ..Data::default()
             }
         });
@@ -265,7 +294,7 @@ impl Prometheus {
     }
 
     /// Fuehrt die Ergebnisse aller Abfragen eines Panels zusammen
-    async fn data(&self, def: &boards::Panel, scope: Scope<'_>) -> Result<Data, String> {
+    async fn data(&self, def: &boards::Panel, scope: Scope<'_>) -> Result<Data, PrometheusError> {
         let queries = (0..def.queries.len()).map(|index| self.query(def, index, scope));
         let (mut now, mut series) = (vec![], vec![]);
         for answer in try_join_all(queries).await? {
@@ -293,7 +322,7 @@ impl Prometheus {
         def: &boards::Panel,
         index: usize,
         Scope { now, grid, .. }: Scope<'_>,
-    ) -> Result<Answer, String> {
+    ) -> Result<Answer, PrometheusError> {
         let query = &def.queries[index];
         let text = query.query.replace("$rate", &rate_window(grid));
         let instant = async {
