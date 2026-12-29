@@ -166,10 +166,11 @@ pub enum Renderer {
 }
 
 /// Fuer alle Diagramme gemeinsam, liegt im Kontext der App
-pub type RendererSignal = RwSignal<Renderer, LocalStorage>;
+#[derive(Clone, Copy)]
+pub struct RendererSignal(RwSignal<Renderer, LocalStorage>);
 
 pub fn start_renderer() -> RendererSignal {
-    let renderer = RwSignal::new_local(Renderer::Starting);
+    let renderer = RendererSignal(RwSignal::new_local(Renderer::Starting));
     spawn_local(async move {
         let next = match Gpu::new(renderer).await {
             Ok(gpu) => Renderer::WebGpu(Rc::new(gpu)),
@@ -178,7 +179,7 @@ pub fn start_renderer() -> RendererSignal {
                 Renderer::Svg
             }
         };
-        renderer.set(next);
+        renderer.0.set(next);
     });
     renderer
 }
@@ -196,7 +197,7 @@ impl Gpu {
             .map_err(|e| e.to_string())?;
         // Etwa nach einem Absturz des Grafiktreibers
         device.set_device_lost_callback(move |_, _| {
-            renderer.try_set(Renderer::Svg);
+            renderer.0.try_set(Renderer::Svg);
         });
         let module = device.create_shader_module(wgpu::include_wgsl!("plot.wgsl"));
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -340,7 +341,7 @@ fn parse_rgb(text: &str) -> [f32; 3] {
 /// Zeichnet die Kurven, die erste zuunterst
 #[component]
 pub fn Plot(curves: StoredValue<Box<[Curve]>>, line_width: f32) -> impl IntoView {
-    let renderer = expect_context::<RendererSignal>();
+    let RendererSignal(renderer) = expect_context();
     move || match renderer.get() {
         Renderer::Starting => ().into_any(),
         Renderer::WebGpu(gpu) => view! { <GpuPlot gpu curves line_width /> }.into_any(),

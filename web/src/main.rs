@@ -8,7 +8,7 @@ use gloo_net::http::{Request, Response};
 use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, Login, RANGES, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use std::time::Duration;
-use title::{Page, Title, hint, open_menu};
+use title::{MenuAt, Page, Title, hint, open_menu};
 use wasm_bindgen::{JsCast, prelude::Closure};
 
 /// Abstaende der Aktualisierung in Sekunden, 0 = nur von Hand
@@ -358,7 +358,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     }
                     let saved = Callback::new(move |new| boards.update(|b| b[i].title = new));
                     let title = b.title.clone();
-                    let menu = RwSignal::new(None);
+                    let menu = MenuAt::closed();
                     view! {
                         <Title page uid=b.uid target=Target::Dashboard title=b.title saved menu>
                             <a href=href.clone() aria-current="page" title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu) on:contextmenu=open_menu(page, menu)>{title.clone()}</a>
@@ -432,7 +432,7 @@ fn SectionTitle(page: Page, row: usize) -> impl IntoView {
             }
         });
     });
-    let menu = RwSignal::new(None);
+    let menu = MenuAt::closed();
     view! {
         <div class="section" on:contextmenu=open_menu(page, menu)>
             <Title page uid=page.uid() target=Target::Row(row) title saved menu>

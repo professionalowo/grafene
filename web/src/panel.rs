@@ -1,7 +1,7 @@
 use crate::{
     chart::{Chart, Sparkline, Table},
     colors::ColorMenu,
-    title::{Page, Title, hint, open_menu},
+    title::{MenuAt, Page, Title, hint, open_menu},
 };
 use grafene_shared::{Kind, Level, Panel, Reading, Target, format::format};
 use leptos::{ev, html, prelude::*};
@@ -56,7 +56,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     let hover = RwSignal::new(None::<usize>);
     let only = RwSignal::new(vec![]);
     let table = RwSignal::new(false);
-    let menu = RwSignal::new(None);
+    let menu = MenuAt::closed();
     let is_chart = head.kind == Kind::Chart;
     let article = NodeRef::<html::Article>::new();
     if is_chart {
