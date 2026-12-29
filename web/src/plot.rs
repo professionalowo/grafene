@@ -27,7 +27,7 @@ pub struct Position {
     pub y: f32,
 }
 
-/// Groesse des Diagramms in CSS-Pixeln
+/// Groesse des Diagramms, beim Zeichnen in Geraetepixeln, sonst in CSS-Pixeln
 #[derive(Clone, Copy)]
 pub struct Size {
     pub width: f32,
@@ -266,7 +266,7 @@ impl Gpu {
 /// Alle Stuecke in Zeichenreihenfolge, Masse in Geraetepixeln
 fn instances(
     curves: &[Curve],
-    (width, height): (f32, f32),
+    Size { width, height }: Size,
     scale: f32,
     line_width: f32,
     color: impl Fn(Color) -> [f32; 3],
@@ -358,8 +358,11 @@ fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Vec<Curve>>, line_width: f32) -> im
             let text = computed.and_then(|c| c.get_property_value("color").ok());
             parse_rgb(&text.unwrap_or_default())
         };
-        let data = curves
-            .with_value(|c| instances(c, (size.0 as f32, size.1 as f32), scale, line_width, color));
+        let area = Size {
+            width: size.0 as f32,
+            height: size.1 as f32,
+        };
+        let data = curves.with_value(|c| instances(c, area, scale, line_width, color));
         surface.update_value(|surface| {
             if surface.is_none() {
                 let target = wgpu::SurfaceTarget::Canvas(canvas.clone());
