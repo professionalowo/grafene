@@ -1,14 +1,14 @@
 //! Zeichnet Kurven mit WebGPU. Kann der Browser das nicht, entsteht dasselbe Bild als SVG.
 mod geometry;
-mod gpu;
 mod svg;
+mod webgpu;
 
 pub use geometry::{Curve, Point, Position, hit};
 
-use gpu::{Gpu, GpuPlot};
 use leptos::{prelude::*, task::spawn_local};
 use std::rc::Rc;
 use svg::svg;
+use webgpu::{Gpu, GpuPlot};
 
 #[derive(Clone)]
 pub enum Renderer {
