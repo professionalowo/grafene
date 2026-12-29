@@ -1,10 +1,12 @@
 mod chart;
 mod panel;
+mod title;
 
 use gloo_net::http::{Request, Response};
-use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, Login, RANGES};
+use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, Login, RANGES, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
 use std::time::Duration;
+use title::{Page, Title};
 
 const REFRESH: Duration = Duration::from_secs(60);
 
@@ -14,7 +16,7 @@ fn main() {
 }
 
 #[derive(Clone, PartialEq)]
-enum View {
+pub enum View {
     Loading,
     Login,
     Boards(Vec<BoardInfo>),
@@ -120,15 +122,14 @@ fn hash() -> String {
 
 #[component]
 fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
-    let boards = StoredValue::new(boards);
+    let boards = RwSignal::new(boards);
     let current = move || {
         let wanted = hash();
-        boards.with_value(|b| {
+        boards.with_untracked(|b| {
             b.iter()
                 .find(|b| b.uid == wanted)
                 .or(b.first())
-                .cloned()
-                .map(|b| (b.uid, b.title))
+                .map(|b| b.uid.clone())
         })
     };
     let selected = RwSignal::new(current());
@@ -140,7 +141,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
     let request = StoredValue::new(0u32);
 
     let refresh = Callback::new(move |()| {
-        let Some((uid, _)) = selected.get_untracked() else {
+        let Some(uid) = selected.get_untracked() else {
             return;
         };
         let url = format!("/api/board/{uid}?range={}", range.get_untracked());
@@ -165,12 +166,18 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
     });
 
     Effect::new(move || {
-        if let Some((_, title)) = selected.get() {
-            document().set_title(&format!("{title} · grafene"));
-        }
+        selected.track();
         range.track();
         stale.set(true);
         refresh.run(());
+    });
+    Effect::new(move || {
+        let uid = selected.get();
+        boards.with(|b| {
+            if let Some(b) = b.iter().find(|b| Some(&b.uid) == uid.as_ref()) {
+                document().set_title(&format!("{} · grafene", b.title));
+            }
+        });
     });
     let on_hash = window_event_listener(ev::hashchange, move |_| {
         selected.set(current());
@@ -212,27 +219,37 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
         board.with(|b| {
             let b = b.as_ref()?;
             let rows = b.rows.iter().map(|r| {
-                (
-                    r.title.clone(),
-                    r.panels
-                        .iter()
-                        .map(|p| (p.kind, p.desc.clone(), p.w, p.h))
-                        .collect::<Vec<_>>(),
-                )
+                r.panels
+                    .iter()
+                    .map(|p| (p.kind, p.desc.clone(), p.w, p.h))
+                    .collect::<Vec<_>>()
             });
             Some((b.uid.clone(), rows.collect::<Vec<_>>()))
         })
     });
 
+    let page = Page {
+        board,
+        refresh,
+        view,
+    };
+
     view! {
         <header>
             <nav>
-                {boards.get_value().into_iter().map(|b| {
-                    let uid = b.uid.clone();
-                    let active = move || selected.with(|s| s.as_ref().is_some_and(|s| s.0 == uid));
-                    view! {
-                        <a href=format!("#{}", b.uid) aria-current=move || active().then_some("page")>{b.title}</a>
+                {move || boards.get().into_iter().enumerate().map(|(i, b)| {
+                    let href = format!("#{}", b.uid);
+                    if selected.with(|s| s.as_ref() != Some(&b.uid)) {
+                        return view! { <a href=href>{b.title}</a> }.into_any();
                     }
+                    let saved = Callback::new(move |new| boards.update(|b| b[i].title = new));
+                    let title = b.title.clone();
+                    view! {
+                        <Title page uid=b.uid target=Target::Dashboard title=b.title saved>
+                            <a href=href.clone() aria-current="page">{title.clone()}</a>
+                        </Title>
+                    }
+                    .into_any()
                 }).collect_view()}
             </nav>
             <div class="ranges" role="group" aria-label="Zeitraum">
@@ -253,15 +270,39 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
         })}
         <main class:stale=move || stale.get()>
             {move || layout.get().map(|(_, rows)| {
-                rows.into_iter().enumerate().map(|(r, (title, panels))| view! {
+                rows.into_iter().enumerate().map(|(r, panels)| view! {
                     <section>
-                        <h2>{title}</h2>
+                        <SectionTitle page row=r />
                         <div class="row">
-                            {(0..panels.len()).map(|p| view! { <panel::PanelView board row=r index=p refresh view /> }).collect_view()}
+                            {(0..panels.len()).map(|p| view! { <panel::PanelView page row=r index=p /> }).collect_view()}
                         </div>
                     </section>
                 }).collect_view()
             })}
         </main>
+    }
+}
+
+#[component]
+fn SectionTitle(page: Page, row: usize) -> impl IntoView {
+    let board = page.board;
+    let title = Memo::new(move |_| {
+        board
+            .with(|b| Some(b.as_ref()?.rows.get(row)?.title.clone()))
+            .unwrap_or_default()
+    });
+    let saved = Callback::new(move |new| {
+        board.update(|b| {
+            if let Some(r) = b.as_mut().and_then(|b| b.rows.get_mut(row)) {
+                r.title = new;
+            }
+        });
+    });
+    view! {
+        <div class="section">
+            <Title page uid=page.uid() target=Target::Row(row) title saved>
+                <h2>{title}</h2>
+            </Title>
+        </div>
     }
 }

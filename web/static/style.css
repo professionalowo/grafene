@@ -1,20 +1,29 @@
+/* Erst hell, dann dunkel. Was gilt, entscheidet color-scheme */
 :root {
-  color-scheme: light;
-  --page: #f9f9f9; --surface: #fff; --ink: #191919; --ink2: #666; --grid: #e7e7e7; --axis: #c2c2c2;
-  --border: rgba(11,11,11,.1); --track: #cce3fd;
-  --c0: #8a8a8a; --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600;
-  --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647;
-  --good: #0aac23; --warn: #fbb315; --critical: #dc3c3d;
+  color-scheme: light dark;
+  --page: light-dark(#f9f9f9, #0b0b0b);
+  --surface: light-dark(#fff, #191919);
+  --ink: light-dark(#191919, #efefef);
+  --ink2: light-dark(#666, #9c9c9c);
+  --grid: light-dark(#e7e7e7, #303030);
+  --axis: light-dark(#c2c2c2, #474747);
+  --border: light-dark(rgba(11,11,11,.1), rgba(255,255,255,.1));
+  --track: light-dark(#cce3fd, #0e3d7e);
+  --c0: #8a8a8a;
+  --c1: light-dark(#257de0, #338ced);
+  --c2: light-dark(#f47230, #e76624);
+  --c3: light-dark(#00b894, #00a888);
+  --c4: light-dark(#f2a600, #d28e05);
+  --c5: light-dark(#ee7fac, #e24d8b);
+  --c6: light-dark(#008a17, #0aac23);
+  --c7: light-dark(#6a4ce2, #9887ef);
+  --c8: light-dark(#ec4647, #eb6263);
+  --good: #0aac23;
+  --warn: #fbb315;
+  --critical: #dc3c3d;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747;
-    --border: rgba(255,255,255,.1); --track: #0e3d7e;
-    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05;
-    --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263;
-  }
-}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
 button, input { font: inherit; color: inherit; }
@@ -31,7 +40,7 @@ button:hover { background: var(--grid); }
 .primary:disabled { opacity: .6; }
 
 header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
-nav, .ranges { display: flex; flex-wrap: wrap; gap: 2px; }
+nav, .ranges { align-items: center; display: flex; flex-wrap: wrap; gap: 2px; }
 nav a { color: var(--ink2); text-decoration: none; padding: 5px 10px; border-radius: 6px; }
 nav a:hover { background: var(--grid); }
 nav a[aria-current=page], .ranges button[aria-pressed=true] { color: var(--ink); font-weight: 600; background: var(--grid); }
@@ -42,7 +51,8 @@ nav a[aria-current=page], .ranges button[aria-pressed=true] { color: var(--ink);
 pre { margin: 6px 0 0; white-space: pre-wrap; }
 main { padding: 4px 16px 32px; transition: opacity .15s; }
 main.stale { opacity: .5; }
-h2 { font-size: 15px; margin: 18px 0 8px; }
+.section { display: flex; align-items: baseline; gap: 6px; margin: 18px 0 8px; }
+h2 { font-size: 15px; margin: 0; }
 .row { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 10px; }
 .panel { position: relative; min-width: 0; display: flex; flex-direction: column; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .panel > .head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
@@ -51,8 +61,10 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .info > span { display: none; position: absolute; z-index: 4; top: 34px; left: 12px; right: 12px; max-width: 320px; padding: 8px 10px; font-size: 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
 .info:hover > span, .info:focus > span { display: block; }
 .edit { padding: 0 5px; color: var(--ink2); opacity: 0; }
-.panel:hover .edit, .edit:focus-visible { opacity: 1; }
+.panel:hover .edit, .section:hover .edit, nav:hover .edit, .edit:focus-visible { opacity: 1; }
 @media (hover: none) { .edit { opacity: .6; } }
+.section .rename, nav .rename { flex: none; width: 320px; max-width: 100%; }
+.theme { min-width: 92px; color: var(--ink2); }
 .rename { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .rename input { flex: 1; min-width: 0; padding: 2px 6px; font-size: 13px; font-weight: 600; border: 1px solid var(--axis); border-radius: 6px; background: var(--page); }
 .rename button { padding: 2px 7px; }

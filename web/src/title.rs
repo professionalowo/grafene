@@ -1,0 +1,116 @@
+use crate::View;
+use gloo_net::http::Request;
+use grafene_shared::{Board, Rename, Target};
+use leptos::{ev, html, prelude::*, task::spawn_local};
+
+/// Was alle Teile der Seite gemeinsam brauchen
+#[derive(Clone, Copy)]
+pub struct Page {
+    pub board: RwSignal<Option<Board>>,
+    pub refresh: Callback<()>,
+    pub view: RwSignal<View>,
+}
+
+impl Page {
+    /// Das angezeigte Dashboard
+    pub fn uid(self) -> Signal<String> {
+        let board = self.board;
+        Signal::derive(move || {
+            board.with(|b| b.as_ref().map(|b| b.uid.clone()).unwrap_or_default())
+        })
+    }
+}
+
+/// Ueberschrift (children) mit Stift zum Umbenennen, gespeichert wird in dashboards.toml
+#[component]
+pub fn Title(
+    page: Page,
+    #[prop(into)] uid: Signal<String>,
+    target: Target,
+    #[prop(into)] title: Signal<String>,
+    /// Uebernimmt den neuen Namen in die Anzeige
+    saved: Callback<String>,
+    children: ChildrenFn,
+) -> impl IntoView {
+    let Page {
+        board,
+        refresh,
+        view,
+    } = page;
+    let editable = Memo::new(move |_| board.with(|b| b.as_ref().is_some_and(|b| b.editable)));
+    // Beim Bearbeiten: der Name, mit dem angefangen wurde
+    let editing = RwSignal::new(None::<String>);
+    let error = RwSignal::new(None::<String>);
+    let busy = RwSignal::new(false);
+    let input = NodeRef::<html::Input>::new();
+    Effect::new(move || {
+        if let Some(input) = input.get() {
+            let _ = input.focus();
+            input.select();
+        }
+    });
+    let close = move || {
+        editing.set(None);
+        error.set(None);
+    };
+    let save = move |event: ev::SubmitEvent| {
+        event.prevent_default();
+        let (Some(old), Some(input)) = (editing.get_untracked(), input.get_untracked()) else {
+            return;
+        };
+        let new = input.value().trim().to_owned();
+        if busy.get_untracked() {
+            return;
+        }
+        if new == old {
+            return close();
+        }
+        let uid = uid.get_untracked();
+        busy.set(true);
+        spawn_local(async move {
+            let change = Rename { target, old, new };
+            let result = match Request::put(&format!("/api/board/{uid}/title")).json(&change) {
+                Ok(request) => request.send().await,
+                Err(e) => Err(e),
+            };
+            // Waehrenddessen kann das Dashboard gewechselt worden sein
+            if busy.try_set(false).is_some() {
+                return;
+            }
+            match result {
+                Ok(r) if r.status() == 204 => {
+                    saved.run(change.new);
+                    close();
+                    // Verwirft auch eine laufende Abfrage, die noch den alten Namen haette
+                    refresh.run(());
+                }
+                Ok(r) if r.status() == 401 => view.set(View::Login),
+                Ok(r) if r.status() == 409 => error.set(r.text().await.ok()),
+                Ok(r) => error.set(Some(format!("Server antwortet mit Fehler {}", r.status()))),
+                Err(_) => error.set(Some("Server nicht erreichbar".to_owned())),
+            }
+        });
+    };
+    move || {
+        match editing.get() {
+        Some(old) => view! {
+            <form class="rename" on:submit=save
+                on:keydown=move |e| if e.key() == "Escape" { close() }>
+                <input node_ref=input value=old maxlength="100" required aria-label="Neuer Name" />
+                <button disabled=move || busy.get() title="Speichern" aria-label="Speichern">"✓"</button>
+                <button type="button" title="Abbrechen" aria-label="Abbrechen" on:click=move |_| close()>"✕"</button>
+                {move || error.get().map(|e| view! { <div role="alert">{e}</div> })}
+            </form>
+        }
+        .into_any(),
+        None => view! {
+            {children()}
+            {move || editable.get().then(|| view! {
+                <button class="edit" title="Umbenennen" aria-label=move || format!("{} umbenennen", title.get())
+                    on:click=move |_| editing.set(Some(title.get_untracked()))>"✎"</button>
+            })}
+        }
+        .into_any(),
+    }
+    }
+}
