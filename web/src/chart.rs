@@ -1,9 +1,9 @@
 //! Diagramme: Achsen, Legende und Tooltip als HTML, die Kurven selbst zeichnet plot.rs.
-use crate::plot::{Curve, Plot, Point, Position, hit};
-use grafene_shared::{
-    Color, Grid, Panel, Series, Size,
-    format::{format, ticks},
+use crate::{
+    axis::{Axis, clock, date, day, time_labels},
+    plot::{Curve, Plot, Point, Position, hit},
 };
+use grafene_shared::{Color, Grid, Panel, Series, Size, format::format};
 use leptos::{ev, prelude::*};
 use wasm_bindgen::JsCast;
 
@@ -73,43 +73,6 @@ fn curves(series: &[Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) 
         .collect()
 }
 
-fn date(time: i64) -> js_sys::Date {
-    js_sys::Date::new(&(time as f64 * 1000.0).into())
-}
-fn clock(d: &js_sys::Date) -> String {
-    format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
-}
-fn day(d: &js_sys::Date) -> String {
-    format!("{:02}.{:02}.", d.get_date(), d.get_month() + 1)
-}
-
-/// Achsenbeschriftung an runden Ortszeiten: Position in Prozent und Text
-fn time_labels(grid: Grid) -> Box<[(f64, String)]> {
-    let span = (grid.len as i64 - 1) * grid.step;
-    if span <= 0 {
-        return Box::default();
-    }
-    let every = [
-        600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172_800, 432_000,
-    ]
-    .into_iter()
-    .find(|e| span / e <= 6)
-    .unwrap_or(864_000);
-    let offset = -(date(grid.end()).get_timezone_offset() as i64) * 60;
-    let first = (grid.start + offset + every - 1).div_euclid(every) * every - offset;
-    (0..)
-        .map(|i| first + i * every)
-        .take_while(|t| *t <= grid.end())
-        .map(|t| {
-            let d = date(t);
-            let text = if every >= 86400 { day(&d) } else { clock(&d) };
-            ((t - grid.start) as f64 / span as f64 * 100.0, text)
-        })
-        // Am Rand wuerde der Text abgeschnitten
-        .filter(|(p, _)| (3.0..=97.0).contains(p))
-        .collect()
-}
-
 fn swatch(color: Color, area: bool) -> impl IntoView {
     view! { <i class=if area { "swatch area" } else { "swatch" } style=format!("background: {}", color.css())></i> }
 }
@@ -119,6 +82,75 @@ pub fn is_touch(event: &web_sys::MouseEvent) -> bool {
     event
         .dyn_ref::<web_sys::PointerEvent>()
         .is_some_and(|e| e.pointer_type() == "touch")
+}
+
+/// Neue Auswahl nach einem Klick auf `name`, leer zeigt alle. Mit `several` kommt die Kurve dazu
+/// oder faellt weg, sonst bleibt nur sie
+fn toggle(mut shown: Vec<String>, names: &[String], name: &str, several: bool) -> Vec<String> {
+    if !several {
+        return if shown == [name] {
+            vec![]
+        } else {
+            vec![name.to_owned()]
+        };
+    }
+    if shown.is_empty() {
+        shown = names.to_vec();
+    }
+    if shown.iter().any(|n| n == name) {
+        shown.retain(|n| n != name);
+    } else {
+        shown.push(name.to_owned());
+    }
+    if names.iter().all(|n| shown.contains(n)) {
+        shown.clear();
+    }
+    shown
+}
+
+/// Wert einer Kurve im Wertefeld
+struct Entry<'a> {
+    value: f64,
+    series: &'a Series,
+}
+
+/// Alle Werte an Punkt `i`, der groesste zuerst
+fn entries(series: &[Series], i: usize) -> Vec<Entry<'_>> {
+    let entry = |series| {
+        Some(Entry {
+            value: Series::value(series, i)?,
+            series,
+        })
+    };
+    let mut entries: Vec<_> = series.iter().filter_map(entry).collect();
+    entries.sort_by(|a, b| b.value.total_cmp(&a.value));
+    entries
+}
+
+/// Stelle der Maus im angeklickten Element und dessen Groesse
+struct Pointer {
+    at: Position,
+    size: Size,
+}
+
+impl Pointer {
+    fn of(event: &web_sys::MouseEvent) -> Option<Self> {
+        let element = event
+            .current_target()?
+            .dyn_into::<web_sys::Element>()
+            .ok()?;
+        let rect = element.get_bounding_client_rect();
+        Some(Self {
+            at: Position {
+                x: (f64::from(event.client_x()) - rect.left()) as f32,
+                y: (f64::from(event.client_y()) - rect.top()) as f32,
+            },
+            size: Size {
+                width: rect.width() as f32,
+                height: rect.height() as f32,
+            },
+        })
+    }
 }
 
 /// Diagramm mit Legende. `only` sind die Namen der gezeigten Kurven, leer zeigt alle
@@ -138,25 +170,8 @@ pub fn Chart(
         shown
     });
     let click = move |name: &String, several: bool| {
-        let mut new = shown.get_untracked();
-        if several {
-            if new.is_empty() {
-                new = names.get_value();
-            }
-            if new.contains(name) {
-                new.retain(|n| n != name);
-            } else {
-                new.push(name.clone());
-            }
-            if names.with_value(|names| names.iter().all(|n| new.contains(n))) {
-                new.clear();
-            }
-        } else if new.len() == 1 && new[0] == *name {
-            new.clear();
-        } else {
-            new = vec![name.clone()];
-        }
-        only.set(new);
+        let shown = shown.get_untracked();
+        only.set(names.with_value(|names| toggle(shown, names, name, several)));
     };
     // Bei nur einer Kurve gibt es nichts auszuwaehlen
     let choose = (panel.data.series.len() > 1)
@@ -210,35 +225,13 @@ fn Lines(
     hover: RwSignal<Option<usize>>,
     choose: Option<Callback<(String, bool)>>,
 ) -> impl IntoView {
-    let Panel {
-        unit,
-        stacked,
-        min,
-        max,
-        ..
-    } = panel;
+    let axis = Axis::new(&panel, grid);
+    let unit = panel.unit;
     let series = panel.data.series;
     let last = grid.len.saturating_sub(1);
-
-    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for i in 0..grid.len {
-        let values = series.iter().filter_map(|s| s.value(i));
-        if stacked {
-            hi = hi.max(values.sum());
-            lo = lo.min(0.0);
-        } else {
-            for v in values {
-                lo = lo.min(v);
-                hi = hi.max(v);
-            }
-        }
-    }
-    let ticks = ticks((lo, hi), min, max, unit);
-    let (bottom, top) = (ticks[0], ticks[ticks.len() - 1]);
-    let share = move |v: f64| (v - bottom) / (top - bottom);
     // Gezeichnet wird von oben nach unten: Liegt eine Kurve mit Wert 0 genau auf der
     // darunter, muss die untere sichtbar bleiben
-    let mut curves = curves(&series, grid, stacked, |v| 1.0 - share(v));
+    let mut curves = curves(&series, grid, panel.stacked, |v| 1.0 - axis.share(v));
     curves.reverse();
     let curves = StoredValue::new(curves);
     let names: Vec<_> = series.iter().rev().map(|s| s.name.clone()).collect();
@@ -250,16 +243,7 @@ fn Lines(
         if is_touch(e) {
             return None;
         }
-        let plot = e.current_target()?.dyn_into::<web_sys::Element>().ok()?;
-        let rect = plot.get_bounding_client_rect();
-        let at = Position {
-            x: (f64::from(e.client_x()) - rect.left()) as f32,
-            y: (f64::from(e.client_y()) - rect.top()) as f32,
-        };
-        let size = Size {
-            width: rect.width() as f32,
-            height: rect.height() as f32,
-        };
+        let Pointer { at, size } = Pointer::of(e)?;
         let index = curves.with_value(|c| hit(c, at, size))?;
         names.get(index).cloned()
     };
@@ -270,9 +254,10 @@ fn Lines(
         }
     };
 
-    let labels: Vec<_> = ticks
+    let labels: Vec<_> = axis
+        .ticks
         .iter()
-        .map(|t| (share(*t) * 100.0, format(*t, unit, None)))
+        .map(|t| (axis.share(*t) * 100.0, format(*t, unit, None)))
         .collect();
     let widest = labels
         .iter()
@@ -284,15 +269,11 @@ fn Lines(
         if near.with_untracked(|near| *near != found) {
             near.set(found);
         }
-        let Some(target) = e
-            .current_target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        else {
+        let Some(Pointer { at, size }) = Pointer::of(&e) else {
             return;
         };
-        let rect = target.get_bounding_client_rect();
-        let position = (f64::from(e.client_x()) - rect.left()) / rect.width().max(1.0);
-        let index = Some((position.clamp(0.0, 1.0) * last as f64).round() as usize);
+        let share = (at.x / size.width.max(1.0)).clamp(0.0, 1.0);
+        let index = Some((share * last as f32).round() as usize);
         // Auf demselben Messpunkt bleibt das Wertefeld stehen, statt neu zu entstehen
         if hover.get_untracked() != index {
             hover.set(index);
@@ -312,21 +293,18 @@ fn Lines(
     let tip = move || {
         let i = hover.get().filter(|i| *i <= last)?;
         let left = i as f64 / last.max(1) as f64 * 100.0;
-        let mut rows: Vec<_> = series
-            .iter()
-            .filter_map(|s| Some((s.value(i)?, s.color, s.name.clone())))
-            .collect();
-        rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let rows = entries(&series, i);
         let empty = rows.is_empty().then_some("keine Daten");
         let rows = rows
             .into_iter()
-            .map(|(value, color, name)| {
+            .map(|Entry { value, series }| {
+                let name = series.name.clone();
                 let marked = {
                     let name = name.clone();
                     move || near.with(|near| near.as_ref() == Some(&name))
                 };
                 view! {
-                    <span class="key" class:near=marked>{swatch(color, false)}{name}</span>
+                    <span class="key" class:near=marked>{swatch(series.color, false)}{name}</span>
                     <b>{format(value, unit, None)}</b>
                 }
             })
@@ -488,5 +466,29 @@ mod tests {
         assert_eq!(heights(&out[0]), [[(1.0, 0.0), (2.0, 0.0)]]);
         // Steht auf der ersten. Ein fehlender Wert zaehlt als 0, solange eine andere einen hat
         assert_eq!(heights(&out[1]), [[(11.0, 1.0), (2.0, 2.0)]]);
+    }
+    #[test]
+    fn auswahl() {
+        let names = ["a", "b", "c"].map(str::to_owned);
+        let click = |shown: &[&str], name, several| {
+            let shown = shown.iter().map(|n| (*n).to_owned()).collect();
+            toggle(shown, &names, name, several).join(" ")
+        };
+        assert_eq!(click(&[], "a", false), "a");
+        assert_eq!(click(&["b", "c"], "a", false), "a");
+        // Noch einmal auf dieselbe zeigt wieder alle
+        assert_eq!(click(&["a"], "a", false), "");
+        // Mit Strg dazu oder weg, alle zusammen gilt als keine Auswahl
+        assert_eq!(click(&["a"], "b", true), "a b");
+        assert_eq!(click(&[], "b", true), "a c");
+        assert_eq!(click(&["a", "c"], "b", true), "");
+    }
+
+    #[test]
+    fn wertefeld() {
+        let all = [series([Some(1.0)]), series([None]), series([Some(3.0)])];
+        let values = |i| entries(&all, i).iter().map(|e| e.value).collect::<Vec<_>>();
+        assert_eq!(values(0), [3.0, 1.0]);
+        assert!(values(1).is_empty());
     }
 }

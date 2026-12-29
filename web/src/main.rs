@@ -1,3 +1,4 @@
+mod axis;
 mod chart;
 mod colors;
 mod dashboards;
