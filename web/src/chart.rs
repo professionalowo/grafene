@@ -74,7 +74,8 @@ fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64)
         .collect()
 }
 
-fn swatch(color: Color, area: bool) -> impl IntoView {
+/// Farbfeld vor einem Namen, als Strich oder als Flaeche
+pub fn swatch(color: Color, area: bool) -> impl IntoView {
     view! { <i class=if area { "swatch area" } else { "swatch" } style=format!("background: {}", color.css())></i> }
 }
 

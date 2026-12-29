@@ -1,5 +1,5 @@
 //! Farbmenue eines Panels. Jede Auswahl wird sofort in dashboards.toml gespeichert.
-use crate::title::Page;
+use crate::{chart::swatch, title::Page};
 use grafene_shared::{Color, Panel, Recolor};
 use leptos::{prelude::*, task::spawn_local};
 use std::sync::Arc;
@@ -40,17 +40,27 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
     });
     let by_container = panel.with_untracked(|p| p.by_container);
     let menu = move || {
-        let rows = series.get().into_iter().map(|(query, name, current, fixed)| {
-            let label = if name.is_empty() { "Verlauf".to_owned() } else { name.clone() };
-            let auto = (!by_container).then(|| {
-                let name = name.clone();
-                view! {
-                    <button class="auto" aria-pressed=(!fixed).to_string()
-                        on:click=move |_| pick(query, name.clone(), None)>"Auto"</button>
-                }
-            });
-            let colors = Color::ALL.into_iter().filter(|(c, _)| !by_container || *c != Color::Gray);
-            let buttons = colors.map(|(color, text)| {
+        let rows =
+            series
+                .get()
+                .into_iter()
+                .map(|(query, name, current, fixed)| {
+                    let label = if name.is_empty() {
+                        "Verlauf".to_owned()
+                    } else {
+                        name.clone()
+                    };
+                    let auto = (!by_container).then(|| {
+                        let name = name.clone();
+                        view! {
+                            <button class="auto" aria-pressed=(!fixed).to_string()
+                                on:click=move |_| pick(query, name.clone(), None)>"Auto"</button>
+                        }
+                    });
+                    let colors = Color::ALL
+                        .into_iter()
+                        .filter(|(c, _)| !by_container || *c != Color::Gray);
+                    let buttons = colors.map(|(color, text)| {
                 let name = name.clone();
                 let active = current == color && (fixed || by_container);
                 view! {
@@ -60,11 +70,12 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
                         on:click=move |_| pick(query, name.clone(), Some(color))></button>
                 }
             }).collect_view();
-            view! {
-                <div class="name"><i class="swatch area" style=format!("background: {}", current.css())></i>{label.clone()}</div>
-                <div class="choices">{buttons}{auto}</div>
-            }
-        }).collect_view();
+                    view! {
+                        <div class="name">{swatch(current, true)}{label.clone()}</div>
+                        <div class="choices">{buttons}{auto}</div>
+                    }
+                })
+                .collect_view();
         view! {
             <div class="backdrop" on:click=move |_| open.set(false)></div>
             <div class="palette" role="dialog" aria-label="Farben">
