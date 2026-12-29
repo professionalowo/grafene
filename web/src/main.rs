@@ -190,7 +190,9 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
         })
     };
     let selected = RwSignal::new(current());
-    let range = RwSignal::new(DEFAULT_RANGE);
+    let saved = load_setting("range").and_then(|s| s.parse().ok());
+    let saved = saved.filter(|s| RANGES.iter().any(|(seconds, _)| seconds == s));
+    let range = RwSignal::new(saved.unwrap_or(DEFAULT_RANGE));
     let board = RwSignal::new(None::<Board>);
     let stale = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
@@ -263,6 +265,13 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
             }
         });
     });
+    let choose_range = move |e| {
+        let value = event_target_value(&e);
+        if let Ok(seconds) = value.parse() {
+            save_setting("range", &value);
+            range.set(seconds);
+        }
+    };
     let choose_interval = move |e| {
         let value = event_target_value(&e);
         if let Ok(seconds) = value.parse() {
@@ -276,8 +285,11 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
             refresh.run(());
         }
     });
+    // Nach einem Funkloch nicht auf den naechsten Abruf warten
+    let on_online = window_event_listener(ev::online, move |_| refresh.run(()));
     on_cleanup(move || {
         on_hash.remove();
+        on_online.remove();
         on_visible.remove();
     });
 
@@ -335,9 +347,9 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     <path d="M12 7v5l3.5 2" />
                 </svg>
                 <select title="Zeitraum" aria-label="Zeitraum"
-                    on:change=move |e| if let Ok(seconds) = event_target_value(&e).parse() { range.set(seconds) }>
+                    on:change=choose_range>
                     {RANGES.map(|(seconds, label)| view! {
-                        <option value=seconds.to_string() selected=seconds == DEFAULT_RANGE>{label}</option>
+                        <option value=seconds.to_string() selected=seconds == range.get_untracked()>{label}</option>
                     }).collect_view()}
                 </select>
             </div>
@@ -357,7 +369,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
             <button on:click=logout>"Abmelden"</button>
         </header>
         {move || error.get().map(|e| view! {
-            <div class="notice" role="alert">{e} ". Die Werte unten sind nicht aktuell."</div>
+            <div class="notice failed" role="alert">{e} ". Die Werte unten sind nicht aktuell."</div>
         })}
         {move || config_error.get().map(|e| view! {
             <div class="notice" role="alert">

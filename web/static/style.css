@@ -56,6 +56,8 @@ select:hover { background: var(--grid); }
 option { background: var(--surface); }
 
 .notice { margin: 12px 16px 0; padding: 8px 12px; border: 1px solid var(--critical); border-radius: 8px; background: var(--surface); }
+/* Bleibt auch beim Scrollen sichtbar */
+.failed { position: fixed; z-index: 6; left: 12px; right: 12px; bottom: 12px; margin: 0 auto; width: fit-content; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
 pre { margin: 6px 0 0; white-space: pre-wrap; }
 main { padding: 4px 16px 32px; transition: opacity .15s; }
 main.stale { opacity: .5; }
