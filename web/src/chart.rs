@@ -298,9 +298,11 @@ fn Lines(
         };
         let rect = target.get_bounding_client_rect();
         let position = (f64::from(e.client_x()) - rect.left()) / rect.width().max(1.0);
-        hover.set(Some(
-            (position.clamp(0.0, 1.0) * last as f64).round() as usize
-        ));
+        let index = Some((position.clamp(0.0, 1.0) * last as f64).round() as usize);
+        // Auf demselben Messpunkt bleibt das Wertefeld stehen, statt neu zu entstehen
+        if hover.get_untracked() != index {
+            hover.set(index);
+        }
     };
     let key = move |e: ev::KeyboardEvent| {
         let now = hover.get_untracked().unwrap_or(last);
