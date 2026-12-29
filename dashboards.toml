@@ -7,7 +7,9 @@
 #   desc       Erklaerung hinter dem Info-Symbol (optional)
 #   query      PromQL. $rate = passendes Zeitfenster fuer rate(), $containers = Liste unten als Regex
 #   legend     Beschriftung, {{name}} setzt das Label "name" ein (optional)
-#   queries    statt query/legend, wenn mehrere Abfragen in ein Panel sollen
+#   color      Farbe der Kurve bei chart und stat: blue, orange, teal, yellow, pink, green, violet,
+#              red, gray (optional). Liefert die Abfrage mehrere Kurven, wird sie ignoriert
+#   queries    statt query/legend/color, wenn mehrere Abfragen in ein Panel sollen
 #   unit       short, percent, celsius, bytes, bytes_per_sec, bits_per_sec, seconds, hertz, per_sec
 #   decimals   feste Nachkommastellen (optional)
 #   min, max   Grenzen der Skala (optional)
@@ -550,8 +552,8 @@ h = 9
 min = 0
 queries = [
   { legend = "gesamt", query = 'pihole_queries_last_10min / 10' },
-  { legend = "blockiert", query = 'pihole_ads_last_10min / 10' },
-  { legend = "davon verschlüsselt", query = 'sum(rate(dnsdist_frontend_queries_total[10m])) * 60' },
+  { legend = "blockiert", color = "red", query = 'pihole_ads_last_10min / 10' },
+  { legend = "davon verschlüsselt", color = "teal", query = 'sum(rate(dnsdist_frontend_queries_total[10m])) * 60' },
 ]
 
 [[dashboard.row.panel]]
