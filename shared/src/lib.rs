@@ -24,6 +24,15 @@ pub struct BoardInfo {
     pub title: String,
 }
 
+/// Panel umbenennen. `old` schuetzt davor, nach einer Aenderung an der Datei das falsche zu treffen
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rename {
+    pub row: usize,
+    pub panel: usize,
+    pub old: String,
+    pub new: String,
+}
+
 /// Ein Dashboard samt Messwerten
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Board {
@@ -32,6 +41,8 @@ pub struct Board {
     pub rows: Vec<Row>,
     /// Gesetzt, wenn dashboards.toml fehlerhaft ist und der letzte gueltige Stand gezeigt wird
     pub config_error: Option<String>,
+    /// Ob Aenderungen gespeichert werden koennen, bei den eingebauten Dashboards nicht
+    pub editable: bool,
 }
 
 /// Gemeinsame Zeitachse aller Verlaeufe: Punkt i liegt bei `start + i * step` (Unix-Sekunden)

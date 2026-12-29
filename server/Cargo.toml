@@ -15,4 +15,6 @@ reqwest = { version = "0.12", default-features = false, features = ["json"] }
 subtle = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "0.8"
+# Aendert einzelne Werte, ohne Kommentare und Formatierung zu verlieren
+toml_edit = "0.22"
 tower-http = { version = "0.6", features = ["compression-gzip", "fs", "set-header"] }

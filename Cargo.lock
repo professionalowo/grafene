@@ -654,6 +654,7 @@ dependencies = [
  "subtle",
  "tokio",
  "toml 0.8.23",
+ "toml_edit",
  "tower-http",
 ]
 

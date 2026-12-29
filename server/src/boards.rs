@@ -1,9 +1,9 @@
 //! Liest die Dashboards aus einer TOML-Datei. Das Format ist in dashboards.toml beschrieben.
-use grafene_shared::{Kind, Level, Unit};
+use grafene_shared::{Kind, Level, Rename, Unit};
 use serde::Deserialize;
 use std::{
     collections::HashSet,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -201,6 +201,49 @@ fn parse(text: &str) -> Result<Boards, String> {
     Ok(boards)
 }
 
+/// Ersetzt nur den Titel, der Rest der Datei bleibt Zeichen fuer Zeichen gleich
+fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, String> {
+    const CHANGED: &str = "Das Panel wurde inzwischen geändert, bitte die Seite neu laden";
+    let title = change.new.trim();
+    if title.is_empty() || title.chars().count() > 100 || title.chars().any(char::is_control) {
+        return Err("Der Name muss 1 bis 100 Zeichen lang sein".into());
+    }
+    let boards = parse(text).map_err(|e| format!("dashboards.toml ist fehlerhaft: {e}"))?;
+    let board = boards
+        .list
+        .iter()
+        .position(|b| b.uid == uid)
+        .ok_or(CHANGED)?;
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let value = doc
+        .get_mut("dashboard")
+        .and_then(|i| i.get_mut(board)?.get_mut("row"))
+        .and_then(|i| i.get_mut(change.row)?.get_mut("panel"))
+        .and_then(|i| i.get_mut(change.panel)?.get_mut("title")?.as_value_mut())
+        .filter(|v| v.as_str() == Some(&change.old))
+        .ok_or(CHANGED)?;
+    // Decor sind Leerzeichen und Kommentare um den Wert
+    let decor = value.decor().clone();
+    *value = title.into();
+    *value.decor_mut() = decor;
+    Ok(doc.to_string())
+}
+
+/// Erst daneben schreiben, dann ersetzen: So ist die Datei nie halb geschrieben
+fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    // Bei einem Symlink das Ziel ersetzen, nicht den Link
+    let path = path.canonicalize()?;
+    let temp = path.with_extension("toml.neu");
+    let result = std::fs::write(&temp, text)
+        .and_then(|()| std::fs::set_permissions(&temp, std::fs::metadata(&path)?.permissions()))
+        .and_then(|()| std::fs::File::options().write(true).open(&temp)?.sync_all())
+        .and_then(|()| std::fs::rename(&temp, &path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
 /// Haelt den letzten gueltigen Stand und liest die Datei neu ein, wenn sie sich geaendert hat
 pub struct Store {
     path: Option<PathBuf>,
@@ -231,6 +274,25 @@ impl Store {
                 error: None,
             }),
         })
+    }
+
+    pub fn editable(&self) -> bool {
+        self.path.is_some()
+    }
+
+    pub fn rename(&self, uid: &str, change: &Rename) -> Result<(), String> {
+        let path = self
+            .path
+            .as_ref()
+            .ok_or("Die eingebauten Dashboards lassen sich nicht ändern")?;
+        // Gesperrt bis zum Schluss, damit sich zwei Aenderungen nicht ueberschreiben
+        let _state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let failed = |e: std::io::Error| {
+            eprintln!("{}: {e}", path.display());
+            format!("dashboards.toml lässt sich nicht speichern: {e}")
+        };
+        let text = std::fs::read_to_string(path).map_err(failed)?;
+        replace(path, &set_title(&text, uid, change)?).map_err(failed)
     }
 
     /// Aktuelle Dashboards und, falls die Datei gerade kaputt ist, der Grund
@@ -316,6 +378,75 @@ mod tests {
             let error = panel(fields).unwrap_err();
             assert!(error.contains(part), "{fields}: {error}");
         }
+    }
+
+    #[test]
+    fn umbenennen() {
+        let text = "# oben\n[[dashboard]]\nuid = 'x'\ntitle = 'X'\n[[dashboard.row]]\ntitle = 'R'\n[[dashboard.row.panel]]\ntype  = 'stat'\ntitle = 'P' # Kommentar\nquery = 'q'\n";
+        let change = |old: &str, new: &str| Rename {
+            row: 0,
+            panel: 0,
+            old: old.into(),
+            new: new.into(),
+        };
+        let new = set_title(text, "x", &change("P", " CPU \"neu\" ")).unwrap();
+        assert_eq!(
+            parse(&new).unwrap().list[0].rows[0].panels[0].title,
+            "CPU \"neu\""
+        );
+        // Alle anderen Zeilen unveraendert, der Kommentar bleibt stehen
+        let changed: Vec<_> = text
+            .lines()
+            .zip(new.lines())
+            .filter(|(a, b)| a != b)
+            .collect();
+        assert!(changed.len() == 1 && changed[0].1.ends_with(" # Kommentar"));
+        assert_eq!(text.lines().count(), new.lines().count());
+
+        for (uid, c) in [
+            ("x", change("Alt", "Neu")),
+            ("y", change("P", "Neu")),
+            ("x", change("P", "  ")),
+            ("x", change("P", "a\nb")),
+            (
+                "x",
+                Rename {
+                    panel: 1,
+                    ..change("P", "Neu")
+                },
+            ),
+        ] {
+            assert!(set_title(text, uid, &c).is_err());
+        }
+        assert!(
+            Store::open(None)
+                .unwrap()
+                .rename("dns", &change("Pi-hole", "Neu"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn umbenennen_speichert() {
+        let path = std::env::temp_dir().join(format!("grafene-name-{}.toml", std::process::id()));
+        std::fs::write(&path, BUILT_IN).unwrap();
+        let store = Store::open(Some(path.clone())).unwrap();
+        let change = Rename {
+            row: 0,
+            panel: 1,
+            old: "CPU".into(),
+            new: "Prozessor".into(),
+        };
+        store.rename("uebersicht", &change).unwrap();
+        let (boards, error) = store.get();
+        assert!(boards.list[0].rows[0].panels[1].title == "Prozessor" && error.is_none());
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            saved,
+            BUILT_IN.replacen("title = \"CPU\"", "title = \"Prozessor\"", 1)
+        );
+        assert!(!path.with_extension("toml.neu").exists());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

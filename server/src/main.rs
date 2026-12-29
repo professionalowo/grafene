@@ -7,9 +7,9 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderName, HeaderValue, StatusCode, header},
     middleware,
-    routing::{get, post},
+    routing::{get, post, put},
 };
-use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, RANGES};
+use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, RANGES, Rename};
 use serde::Deserialize;
 use std::{
     error::Error,
@@ -83,6 +83,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let api = Router::new()
         .route("/api/boards", get(list))
         .route("/api/board/{uid}", get(board))
+        .route("/api/board/{uid}/title", put(rename))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require))
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
@@ -173,6 +174,18 @@ async fn board(
     let board = app.prometheus.board(def, &boards.containers, range).await;
     Ok(Json(Board {
         config_error,
+        editable: app.boards.editable(),
         ..board
     }))
+}
+
+async fn rename(
+    State(app): State<App>,
+    Path(uid): Path<String>,
+    Json(change): Json<Rename>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    app.boards
+        .rename(&uid, &change)
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(|e| (StatusCode::CONFLICT, e))
 }

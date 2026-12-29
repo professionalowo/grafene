@@ -118,6 +118,7 @@ impl Prometheus {
             grid,
             rows,
             config_error: None,
+            editable: false,
         }
     }
 
