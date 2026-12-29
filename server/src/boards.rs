@@ -141,6 +141,16 @@ impl Panel {
                 "color und colors gehen nur bei chart und stat, und nicht mit by_container",
             );
         }
+        let limits = [
+            self.warn,
+            self.critical,
+            self.warn_below,
+            self.critical_below,
+        ];
+        // TOML kennt nan und inf, JSON nicht: Der Browser koennte das Dashboard nicht lesen
+        if limits.iter().flatten().any(|v| !v.is_finite()) {
+            return Err("warn und critical muessen normale Zahlen sein");
+        }
         let above = self.warn.is_some() || self.critical.is_some();
         let below = self.warn_below.is_some() || self.critical_below.is_some();
         if above && below {
@@ -476,6 +486,8 @@ mod tests {
             ("query = 'x'\nwarn = 5\ncritical = 3", "strenger"),
             ("query = 'x'\nwarn = 5\nwarn_below = 3", "nicht mischen"),
             ("query = 'x'\nw = 25", "1-24"),
+            ("query = 'x'\nwarn = nan", "normale Zahlen"),
+            ("query = 'x'\ncritical_below = inf", "normale Zahlen"),
             ("query = 'x'\ncolor = 'lila'", "lila"),
             (
                 "query = 'x'\ncolor = 'red'\nby_container = true",
