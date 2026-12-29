@@ -99,11 +99,11 @@ fn time_labels(grid: Grid) -> Box<[(f64, String)]> {
     .into_iter()
     .find(|e| span / e <= 6)
     .unwrap_or(864_000);
-    let offset = -(date(grid.start + span).get_timezone_offset() as i64) * 60;
+    let offset = -(date(grid.end()).get_timezone_offset() as i64) * 60;
     let first = (grid.start + offset + every - 1).div_euclid(every) * every - offset;
     (0..)
         .map(|i| first + i * every)
-        .take_while(|t| *t <= grid.start + span)
+        .take_while(|t| *t <= grid.end())
         .map(|t| {
             let d = date(t);
             let text = if every >= 86400 { day(&d) } else { clock(&d) };

@@ -19,7 +19,13 @@ pub struct Prometheus {
     url: Arc<str>,
 }
 
-type Labels = BTreeMap<String, String>;
+/// Worauf sich alle Abfragen eines Dashboards beziehen
+#[derive(Clone, Copy)]
+struct Scope<'a> {
+    containers: &'a [String],
+    now: i64,
+    grid: Grid,
+}
 
 #[derive(Deserialize)]
 struct Response {
@@ -34,10 +40,17 @@ struct ResultData {
 struct Sample {
     metric: Labels,
     /// Bei /query
-    value: Option<(f64, Value)>,
+    value: Option<Measurement>,
     /// Bei /query_range
     #[serde(default)]
-    values: Vec<(f64, Value)>,
+    values: Box<[Measurement]>,
+}
+
+/// Kommt als Liste mit zwei Eintraegen, serde fuellt die Felder der Reihe nach
+#[derive(Deserialize)]
+struct Measurement {
+    time: f64,
+    value: Value,
 }
 
 /// Prometheus schickt Zahlen als Text. Direkt gelesen braucht nicht jeder Messpunkt einen
@@ -61,21 +74,26 @@ impl<'de> Deserialize<'de> for Value {
     }
 }
 
-/// Setzt Labels fuer {{name}} ein. Unbekannte Platzhalter bleiben stehen
-fn legend(template: &str, labels: &Labels) -> String {
-    let mut out = String::new();
-    let mut rest = template;
-    while let Some((text, tail)) = rest.split_once("{{")
-        && let Some((key, tail)) = tail.split_once("}}")
-    {
-        out.push_str(text);
-        match labels.get(key) {
-            Some(value) => out.push_str(value),
-            None => out.extend(["{{", key, "}}"]),
+#[derive(Deserialize)]
+struct Labels(BTreeMap<String, String>);
+
+impl Labels {
+    /// Setzt Labels fuer {{name}} ein. Unbekannte Platzhalter bleiben stehen
+    fn fill(&self, template: &str) -> String {
+        let mut out = String::new();
+        let mut rest = template;
+        while let Some((text, tail)) = rest.split_once("{{")
+            && let Some((key, tail)) = tail.split_once("}}")
+        {
+            out.push_str(text);
+            match self.0.get(key) {
+                Some(value) => out.push_str(value),
+                None => out.extend(["{{", key, "}}"]),
+            }
+            rest = tail;
         }
-        rest = tail;
+        out + rest
     }
-    out + rest
 }
 
 fn grid(now: i64, range: u32) -> Grid {
@@ -121,51 +139,59 @@ impl Prometheus {
         }
     }
 
+    /// Werte zu einem Zeitpunkt
+    async fn instant(&self, query: &str, now: i64) -> Result<Box<[Sample]>, String> {
+        let params = [("query", query), ("time", &now.to_string())];
+        self.get("query", &params).await
+    }
+
+    /// Verlauf ueber die ganze Zeitachse
+    async fn range(&self, query: &str, grid: Grid) -> Result<Box<[Sample]>, String> {
+        let params = [
+            ("query", query),
+            ("start", &grid.start.to_string()),
+            ("end", &grid.end().to_string()),
+            ("step", &grid.step.to_string()),
+        ];
+        self.get("query_range", &params).await
+    }
+
     pub async fn board(&self, def: &boards::Board, containers: &[String], range: u32) -> Board {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as i64;
-        let grid = grid(now, range);
-        let rows = join_all(def.rows.iter().map(|row| async move {
-            let panels = join_all(
-                row.panels
-                    .iter()
-                    .map(|p| self.panel(p, containers, now, grid)),
-            )
-            .await;
-            Row {
-                title: row.title.clone(),
-                panels: panels.into(),
-            }
-        }))
-        .await;
+        let scope = Scope {
+            containers,
+            now,
+            grid: grid(now, range),
+        };
+        let rows = join_all(def.rows.iter().map(|row| self.row(row, scope))).await;
         Board {
             uid: def.uid.clone(),
-            grid,
+            grid: scope.grid,
             rows: rows.into(),
             config_error: None,
             editable: false,
         }
     }
 
-    async fn panel(
-        &self,
-        def: &boards::Panel,
-        containers: &[String],
-        now: i64,
-        grid: Grid,
-    ) -> Panel {
-        let data = self
-            .data(def, containers, now, grid)
-            .await
-            .unwrap_or_else(|error| {
-                eprintln!("Panel \"{}\": {error}", def.title);
-                Data {
-                    error: Some(error),
-                    ..Data::default()
-                }
-            });
+    async fn row(&self, def: &boards::Row, scope: Scope<'_>) -> Row {
+        let panels = join_all(def.panels.iter().map(|panel| self.panel(panel, scope))).await;
+        Row {
+            title: def.title.clone(),
+            panels: panels.into(),
+        }
+    }
+
+    async fn panel(&self, def: &boards::Panel, scope: Scope<'_>) -> Panel {
+        let data = self.data(def, scope).await.unwrap_or_else(|error| {
+            eprintln!("Panel \"{}\": {error}", def.title);
+            Data {
+                error: Some(error),
+                ..Data::default()
+            }
+        });
         Panel {
             kind: def.kind,
             title: def.title.clone(),
@@ -182,91 +208,100 @@ impl Prometheus {
         }
     }
 
-    async fn data(
-        &self,
-        def: &boards::Panel,
-        containers: &[String],
-        now: i64,
-        grid: Grid,
-    ) -> Result<Data, String> {
-        let want_now = def.kind != Kind::Chart;
-        let want_series = matches!(def.kind, Kind::Chart | Kind::Stat);
-        // Wie $__rate_interval bei Grafana: mindestens vier Messungen
-        let window = (grid.step + SCRAPE_INTERVAL).max(4 * SCRAPE_INTERVAL);
-
-        let results = try_join_all(def.queries.iter().enumerate().map(|(i, q)| async move {
-            let template = &q.legend;
-            let query = q.query.replace("$rate", &format!("{window}s"));
-            let instant = async {
-                if !want_now {
-                    return Ok(Box::default());
-                }
-                self.get("query", &[("query", &query), ("time", &now.to_string())])
-                    .await
-            };
-            let range = async {
-                if !want_series {
-                    return Ok(Box::default());
-                }
-                let end = grid.start + (grid.len as i64 - 1) * grid.step;
-                self.get(
-                    "query_range",
-                    &[
-                        ("query", &query),
-                        ("start", &grid.start.to_string()),
-                        ("end", &end.to_string()),
-                        ("step", &grid.step.to_string()),
-                    ],
-                )
-                .await
-            };
-            let (instant, range) = try_join(instant, range).await?;
-            let current = instant.iter().filter_map(|s| {
-                Some(Reading {
-                    name: legend(template, &s.metric),
-                    value: s.value.as_ref()?.1.0?,
-                })
-            });
-            let mut series: Vec<_> = range
-                .iter()
-                .map(|s| Series {
-                    name: legend(template, &s.metric),
-                    query: i,
-                    points: points(s, grid),
-                    ..Series::default()
-                })
-                .collect();
-            series.sort_by(|a, b| a.name.cmp(&b.name));
-            // Mehrere Kurven in derselben Farbe waeren nicht zu unterscheiden
-            let color = q.color.filter(|_| series.len() == 1);
-            for s in &mut series {
-                if let Some(color) = def.colors.get(&s.name).copied().or(color) {
-                    s.color = color;
-                    s.fixed = true;
-                }
-            }
-            Ok::<_, String>((current.collect::<Vec<_>>(), series))
-        }))
-        .await?;
-
-        let (mut current, mut series) = (vec![], vec![]);
-        for (c, s) in results {
-            current.extend(c);
-            series.extend(s);
+    /// Fuehrt die Ergebnisse aller Abfragen eines Panels zusammen
+    async fn data(&self, def: &boards::Panel, scope: Scope<'_>) -> Result<Data, String> {
+        let queries = (0..def.queries.len()).map(|index| self.query(def, index, scope));
+        let (mut now, mut series) = (vec![], vec![]);
+        for answer in try_join_all(queries).await? {
+            now.extend(answer.now);
+            series.extend(answer.series);
         }
         if def.kind == Kind::State {
-            current.sort_by(|a: &Reading, b| a.name.cmp(&b.name));
+            now.sort_by(|a, b| a.name.cmp(&b.name));
         }
         if def.by_container {
-            series = fold_containers(series, containers, grid.len);
+            series = fold_containers(series, scope.containers, scope.grid.len);
         } else {
             assign_colors(&mut series);
         }
         Ok(Data {
-            now: current.into(),
+            now: now.into(),
             series,
             error: None,
         })
+    }
+
+    /// Holt nur, was die Art des Panels braucht: aktuelle Werte, Verlauf oder beides
+    async fn query(
+        &self,
+        def: &boards::Panel,
+        index: usize,
+        Scope { now, grid, .. }: Scope<'_>,
+    ) -> Result<Answer, String> {
+        let query = &def.queries[index];
+        let text = query.query.replace("$rate", &rate_window(grid));
+        let instant = async {
+            match def.kind {
+                Kind::Chart => Ok(Box::default()),
+                _ => self.instant(&text, now).await,
+            }
+        };
+        let range = async {
+            match def.kind {
+                Kind::Chart | Kind::Stat => self.range(&text, grid).await,
+                _ => Ok(Box::default()),
+            }
+        };
+        let (instant, range) = try_join(instant, range).await?;
+        let mut series: Box<[_]> = range
+            .iter()
+            .map(|sample| Series {
+                name: sample.metric.fill(&query.legend),
+                query: index,
+                points: points(sample, grid),
+                ..Series::default()
+            })
+            .collect();
+        series.sort_by(|a, b| a.name.cmp(&b.name));
+        fix_colors(&mut series, def, query);
+        Ok(Answer {
+            now: readings(&instant, &query.legend),
+            series,
+        })
+    }
+}
+
+/// Ergebnis einer einzelnen Abfrage
+struct Answer {
+    now: Box<[Reading]>,
+    series: Box<[Series]>,
+}
+
+/// Wie $__rate_interval bei Grafana: mindestens vier Messungen
+fn rate_window(grid: Grid) -> String {
+    let seconds = (grid.step + SCRAPE_INTERVAL).max(4 * SCRAPE_INTERVAL);
+    format!("{seconds}s")
+}
+
+fn readings(samples: &[Sample], legend: &str) -> Box<[Reading]> {
+    let reading = |sample: &Sample| {
+        Some(Reading {
+            value: sample.value.as_ref()?.value.0?,
+            name: sample.metric.fill(legend),
+        })
+    };
+    samples.iter().filter_map(reading).collect()
+}
+
+/// Uebernimmt die Farben aus dashboards.toml
+fn fix_colors(series: &mut [Series], def: &boards::Panel, query: &boards::Query) {
+    // Mehrere Kurven in derselben Farbe waeren nicht zu unterscheiden
+    let color = query.color.filter(|_| series.len() == 1);
+    for s in series {
+        if let Some(color) = def.colors.get(&s.name).copied().or(color) {
+            s.color = color;
+            s.fixed = true;
+        }
     }
 }
 
@@ -279,9 +314,10 @@ fn assign_colors(series: &mut [Series]) {
     }
 }
 
+/// Legt die Messwerte auf die gemeinsame Zeitachse, Luecken bleiben None
 fn points(sample: &Sample, grid: Grid) -> Box<[Option<f64>]> {
     let mut points = vec![None; grid.len].into_boxed_slice();
-    for (time, value) in &sample.values {
+    for Measurement { time, value } in &sample.values {
         let index = (*time as i64 - grid.start) / grid.step;
         if let Some(point) = usize::try_from(index).ok().and_then(|i| points.get_mut(i)) {
             *point = value.0;
@@ -326,8 +362,9 @@ mod tests {
     fn messwerte_lesen() {
         let json =
             r#"[[1, "1.5"], [2.5, "NaN"], [3, "+Inf"], [4, "-2e-3"], [5, "\u0031"], [6, ""]]"#;
-        let values: Vec<(f64, Value)> = serde_json::from_str(json).unwrap();
-        let values: Vec<_> = values.into_iter().map(|(_, v)| v.0).collect();
+        let values: Vec<Measurement> = serde_json::from_str(json).unwrap();
+        assert_eq!(values[1].time, 2.5);
+        let values: Vec<_> = values.into_iter().map(|m| m.value.0).collect();
         assert_eq!(
             values,
             [Some(1.5), None, None, Some(-0.002), Some(1.0), None]
@@ -340,7 +377,7 @@ mod tests {
         for (range, _) in RANGES {
             let now = 1_798_501_909;
             let g = grid(now, range);
-            let end = g.start + (g.len as i64 - 1) * g.step;
+            let end = g.end();
             assert_eq!(g.step % SCRAPE_INTERVAL, 0);
             assert!(end <= now && now - end < g.step);
             assert!(g.len as i64 <= MAX_POINTS + 1 && g.len > 50);
@@ -365,14 +402,11 @@ mod tests {
 
     #[test]
     fn beschriftung() {
-        let labels = Labels::from([
+        let labels = Labels(BTreeMap::from([
             ("port".into(), "22".into()),
             ("protokoll".into(), "TCP".into()),
-        ]);
-        assert_eq!(
-            legend("Port {{port}} {{protokoll}}", &labels),
-            "Port 22 TCP"
-        );
+        ]));
+        assert_eq!(labels.fill("Port {{port}} {{protokoll}}"), "Port 22 TCP");
         for (template, text) in [
             ("", ""),
             ("CPU", "CPU"),
@@ -380,11 +414,14 @@ mod tests {
             ("{{fehlt}}/{{port}}", "{{fehlt}}/22"),
             ("{{port}} {{offen", "22 {{offen"),
         ] {
-            assert_eq!(legend(template, &labels), text);
+            assert_eq!(labels.fill(template), text);
         }
         // Eingesetzte Werte sind selbst keine Vorlage
-        let labels = Labels::from([("a".into(), "{{b}}".into()), ("b".into(), "x".into())]);
-        assert_eq!(legend("{{a}}", &labels), "{{b}}");
+        let labels = Labels(BTreeMap::from([
+            ("a".into(), "{{b}}".into()),
+            ("b".into(), "x".into()),
+        ]));
+        assert_eq!(labels.fill("{{a}}"), "{{b}}");
     }
 
     #[test]

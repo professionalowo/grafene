@@ -137,6 +137,13 @@ pub struct Grid {
     pub len: usize,
 }
 
+impl Grid {
+    /// Zeitpunkt des letzten Punkts
+    pub const fn end(self) -> i64 {
+        self.start + (self.len as i64 - 1) * self.step
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub title: String,
