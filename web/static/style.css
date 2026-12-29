@@ -170,10 +170,14 @@ th:first-child { z-index: 1; }
 }
 @media (max-width: 600px) {
   /* Die Bedienzeile scrollt weg, nur die Navigation bleibt stehen */
-  header { top: -46px; }
+  header { top: -46px; column-gap: 6px; }
   nav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   nav a { display: block; white-space: nowrap; padding: 10px 7px; }
+  nav:has(.rename) > a { display: none; }
+  nav .rename { width: 100%; }
   .choice { height: 40px; }
+  .choice select { padding-inline: 4px 0; }
+  .choice > .icon + select { padding-left: 30px; }
   header > button:last-child { margin-left: auto; padding: 9px 6px; }
 }
 /* Finger: groessere Flaechen. Unter 16px Schrift zoomt iOS in Eingabefelder hinein */
