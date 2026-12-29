@@ -1,7 +1,7 @@
 //! Typen, die Server und Browser gemeinsam benutzen.
 pub mod format;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::sync::Arc;
 
 /// Auswaehlbare Zeitraeume: Sekunden und Beschriftung
@@ -247,8 +247,23 @@ pub struct Series {
     pub query: usize,
     /// Farbe in dashboards.toml festgelegt, nicht automatisch
     pub fixed: bool,
-    /// f32 reicht zum Zeichnen und braucht im JSON nur etwa halb so viele Stellen
+    /// f32 reicht zum Zeichnen. Im JSON stehen nur die ersten Ziffern, siehe `round`
+    #[serde(serialize_with = "rounded")]
     pub points: Box<[Option<f32>]>,
+}
+
+/// Rundet auf 5 gueltige Ziffern. Angezeigt werden etwa 3, der Rest macht nur die Antwort groesser
+fn round(value: f32) -> f32 {
+    if value == 0.0 {
+        return value;
+    }
+    let value = f64::from(value);
+    let scale = 10f64.powi(4 - value.abs().log10().floor() as i32);
+    ((value * scale).round() / scale) as f32
+}
+
+fn rounded<S: Serializer>(points: &[Option<f32>], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(points.iter().map(|point| point.map(round)))
 }
 
 impl Series {
@@ -276,5 +291,28 @@ mod tests {
         assert_eq!(p.level(70.0), Some(Level::Warn));
         assert_eq!(p.level(95.0), Some(Level::Critical));
         assert_eq!(Panel::default().level(1.0), None);
+    }
+
+    #[test]
+    fn gerundete_punkte() {
+        for (value, short) in [
+            (0.0, 0.0),
+            (12.345678, 12.346),
+            (-0.001234567, -0.0012346),
+            (999_999.0, 1_000_000.0),
+            (1_234_567_890.0, 1_234_600_000.0),
+            (42.0, 42.0),
+        ] {
+            assert_eq!(round(value), short);
+        }
+        // Auch die groessten und kleinsten Werte bleiben gueltig
+        assert!(round(f32::MAX).is_finite() && round(f32::from_bits(1)) > 0.0);
+
+        let series = Series {
+            points: Box::from([Some(12.345678), None]),
+            ..Series::default()
+        };
+        let json = serde_json::to_string(&series).unwrap();
+        assert!(json.ends_with(r#""points":[12.346,null]}"#), "{json}");
     }
 }
