@@ -13,12 +13,12 @@ use wasm_bindgen::{JsCast, prelude::Closure};
 
 /// Abstaende der Aktualisierung in Sekunden, 0 = nur von Hand
 const INTERVALS: [(u64, &str); 6] = [
-    (0, "Nicht aktualisieren"),
-    (10, "Alle 10 Sekunden"),
-    (30, "Alle 30 Sekunden"),
-    (60, "Jede Minute"),
-    (300, "Alle 5 Minuten"),
-    (900, "Alle 15 Minuten"),
+    (0, "Aus"),
+    (10, "10s"),
+    (30, "30s"),
+    (60, "1m"),
+    (300, "5m"),
+    (900, "15m"),
 ];
 const DEFAULT_INTERVAL: u64 = 60;
 
@@ -334,7 +334,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     <circle cx="12" cy="12" r="9" />
                     <path d="M12 7v5l3.5 2" />
                 </svg>
-                <select aria-label="Zeitraum"
+                <select title="Zeitraum" aria-label="Zeitraum"
                     on:change=move |e| if let Ok(seconds) = event_target_value(&e).parse() { range.set(seconds) }>
                     {RANGES.map(|(seconds, label)| view! {
                         <option value=seconds.to_string() selected=seconds == DEFAULT_RANGE>{label}</option>
@@ -347,7 +347,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                         <path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.7-2.5M21 20v-5.5h-5.5" />
                     </svg>
                 </button>
-                <select aria-label="Aktualisierung" on:change=choose_interval>
+                <select title="Automatisch aktualisieren" aria-label="Aktualisierung" on:change=choose_interval>
                     {INTERVALS.map(|(seconds, label)| view! {
                         <option value=seconds.to_string() selected=seconds == interval.get_untracked()>{label}</option>
                     }).collect_view()}

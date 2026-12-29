@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 
 /// Auswaehlbare Zeitraeume: Sekunden und Beschriftung
 pub const RANGES: [(u32, &str); 5] = [
-    (3_600, "Letzte Stunde"),
-    (21_600, "Letzte 6 Stunden"),
-    (86_400, "Letzte 24 Stunden"),
-    (604_800, "Letzte 7 Tage"),
-    (2_592_000, "Letzte 30 Tage"),
+    (3_600, "1h"),
+    (21_600, "6h"),
+    (86_400, "1d"),
+    (604_800, "7d"),
+    (2_592_000, "30d"),
 ];
 pub const DEFAULT_RANGE: u32 = 21_600;
 
