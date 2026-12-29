@@ -1,4 +1,3 @@
-//! Einstellungen aus grafene.toml.
 use serde::Deserialize;
 use std::{
     error::Error,
@@ -14,9 +13,8 @@ pub struct Config {
     pub listen: SocketAddr,
     #[serde(default = "default_prometheus")]
     pub prometheus: String,
-    /// Eigene Dashboards, sonst gelten die eingebauten
+    /// The built-in dashboards apply if this is missing
     pub dashboards: Option<PathBuf>,
-    /// Ordner mit dem gebauten Frontend
     #[serde(default = "default_web_dir")]
     pub web_dir: PathBuf,
 }
@@ -34,10 +32,10 @@ impl Config {
     pub fn load() -> Result<Self, Box<dyn Error>> {
         let path = std::env::var("GRAFENE_CONFIG").unwrap_or_else(|_| "grafene.toml".into());
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-        // Nur message(): die volle Meldung zitiert die Zeile, also evtl. das Passwort
+        // The full error quotes the line, which may contain the password
         let config: Self = toml::from_str(&text).map_err(|e| format!("{path}: {}", e.message()))?;
         if config.password.trim().is_empty() {
-            return Err(format!("{path}: password darf nicht leer sein").into());
+            return Err(format!("{path}: password must not be empty").into());
         }
         Ok(config)
     }

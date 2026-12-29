@@ -1,10 +1,8 @@
-//! Farben und Zusammenfassen von Kurven.
 use crate::boards::{self, Container};
 use grafene_shared::{Color, Series};
 
-/// Uebernimmt die Farben aus dashboards.toml
 pub(super) fn fix_colors(series: &mut [Series], def: &boards::Panel, query: &boards::Query) {
-    // Mehrere Kurven in derselben Farbe waeren nicht zu unterscheiden
+    // Several series in the same color would be indistinguishable
     let color = query.color.filter(|_| series.len() == 1);
     for s in series {
         if let Some(color) = def.colors.get(s.name.as_str()).copied().or(color) {
@@ -14,7 +12,6 @@ pub(super) fn fix_colors(series: &mut [Series], def: &boards::Panel, query: &boa
     }
 }
 
-/// Kurven ohne feste Farbe bekommen der Reihe nach die noch freien
 pub(super) fn assign_colors(series: &mut [Series]) {
     let taken: Vec<_> = series.iter().filter(|s| s.fixed).map(|s| s.color).collect();
     let mut free = Color::auto().filter(|color| !taken.contains(color));
@@ -23,7 +20,6 @@ pub(super) fn assign_colors(series: &mut [Series]) {
     }
 }
 
-/// Feste Farbe je Dienst, alle anderen Container werden zu einer grauen Kurve addiert
 pub(super) fn fold_containers(
     series: Vec<Series>,
     containers: &[Container],
@@ -59,7 +55,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn farben() {
+    fn assigns_colors() {
         let mut series: Vec<_> = [None, Some(Color::Blue), None, Some(Color::Gray)]
             .map(|c| Series {
                 color: c.unwrap_or_default(),
@@ -75,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn container_zusammenfassen() {
+    fn folds_containers() {
         let s = |name: &str, v| Series {
             name: name.into(),
             points: Box::from([v, None]),

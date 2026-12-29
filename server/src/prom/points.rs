@@ -1,4 +1,3 @@
-//! Ordnet Messwerte schon beim Lesen auf der Zeitachse ein.
 use super::response::Measurement;
 use grafene_shared::Grid;
 use serde::{
@@ -8,7 +7,6 @@ use serde::{
 use serde_json::value::RawValue;
 use std::fmt;
 
-/// Legt die Messwerte auf die gemeinsame Zeitachse, Luecken bleiben None
 pub(super) fn points(
     values: Option<&RawValue>,
     grid: Grid,
@@ -24,8 +22,7 @@ pub(super) fn points(
     Ok(points)
 }
 
-/// Traegt jeden Messwert beim Lesen gleich an seinem Platz ein, ohne Liste dazwischen. Ein
-/// normales Deserialize kennt die Zeitachse nicht, DeserializeSeed kann sie mitbringen
+/// A plain `Deserialize` cannot receive the grid, a `DeserializeSeed` can
 struct Fill<'a> {
     grid: Grid,
     points: &'a mut [Option<f32>],
@@ -43,7 +40,7 @@ impl<'de> Visitor<'de> for Fill<'_> {
     type Value = ();
 
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str("eine Liste von Messwerten")
+        f.write_str("a list of measurements")
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
@@ -63,7 +60,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn punkte_einordnen() {
+    fn places_points() {
         let grid = Grid {
             start: 60,
             step: 60,

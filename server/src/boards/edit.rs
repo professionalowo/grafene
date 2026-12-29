@@ -1,21 +1,16 @@
-//! Aendert einzelne Werte in der TOML-Datei, der Rest bleibt Zeichen fuer Zeichen gleich.
 use super::{Boards, Container, EditError, Query, parse};
 use grafene_shared::{Color, Kind, Recolor, Rename, Target};
 use toml_edit::{Document, DocumentMut, InlineTable, Item, Value};
 
-/// Die Datei vor einer Aenderung, zum Nachschlagen
 fn parse_current(text: &str) -> Result<Boards, EditError> {
     parse(text).map_err(EditError::Broken)
 }
 
-/// Dieselbe Datei zum Bearbeiten, mit allen Kommentaren und Abstaenden
 fn parse_document(text: &str) -> Result<DocumentMut, EditError> {
-    // Anders als text.parse() ohne vorher den ganzen Text zu kopieren
     let doc = Document::parse(text).map_err(|e| EditError::Broken(e.to_string()))?;
     Ok(doc.into_mut())
 }
 
-/// Die Stelle in der Datei, `board` ist der Platz des Dashboards
 fn find(doc: &mut DocumentMut, board: usize, target: Target) -> Option<&mut Item> {
     let board = doc.get_mut("dashboard")?.get_mut(board)?;
     match target {
@@ -28,14 +23,12 @@ fn find(doc: &mut DocumentMut, board: usize, target: Target) -> Option<&mut Item
     }
 }
 
-/// Ersetzt nur den Wert. Leerzeichen und Kommentare drumherum (Decor) bleiben
 fn set_value(value: &mut Value, new: &str) {
     let decor = value.decor().clone();
     *value = new.into();
     *value.decor_mut() = decor;
 }
 
-/// Setzt oder entfernt (None) einen Eintrag, ohne den Rest der Tabelle anzufassen
 fn set_entry(table: &mut Item, key: &str, value: Option<&str>) -> Option<()> {
     let entries = table.as_table_like_mut()?;
     match (value, entries.get_mut(key).and_then(Item::as_value_mut)) {
@@ -47,14 +40,12 @@ fn set_entry(table: &mut Item, key: &str, value: Option<&str>) -> Option<()> {
             entries.remove(key);
         }
     }
-    // Abstaende um die Klammern und Kommas geradeziehen
     if let Some(inline) = table.as_inline_table_mut() {
         inline.fmt();
     }
     Some(())
 }
 
-/// Ersetzt nur den Titel, der Rest der Datei bleibt Zeichen fuer Zeichen gleich
 pub(super) fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, EditError> {
     let title = change.new.trim();
     if title.is_empty() || title.chars().count() > 100 || title.chars().any(char::is_control) {
@@ -74,7 +65,6 @@ pub(super) fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String
     Ok(doc.to_string())
 }
 
-/// Aendert die Farbe einer Kurve. Wo sie steht, haengt von der Art der Abfrage ab
 pub(super) fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<String, EditError> {
     let boards = parse_current(text)?;
     let board = boards.position(uid).ok_or(EditError::Changed)?;
@@ -106,7 +96,7 @@ pub(super) fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<Strin
     Ok(new)
 }
 
-/// Der Platz in der Liste ist die Farbe: mit dem bisherigen Besitzer tauschen
+/// The place in the list is the color
 fn swap_containers(
     doc: &mut DocumentMut,
     containers: &[Container],
@@ -141,7 +131,7 @@ fn swap_containers(
 fn set_series_color(panel: &mut Item, query: &Query, change: &Recolor) -> Option<()> {
     let color = change.color.map(Color::name);
     if query.legend.contains("{{") {
-        // Die Abfrage kann mehrere Kurven liefern, deshalb nach Beschriftung
+        // The query can return several series, so colors are stored by name
         if panel.get("colors").is_none() {
             panel["colors"] = toml_edit::value(InlineTable::new());
         }
@@ -156,7 +146,7 @@ fn set_series_color(panel: &mut Item, query: &Query, change: &Recolor) -> Option
         return set_entry(panel, "color", color);
     }
     match panel.get_mut("queries")?.get_mut(change.query)? {
-        // Eintraege in [...] sind Werte, bei [[...]] eigene Tabellen
+        // Entries in `[...]` are values, `[[...]]` creates tables
         query @ (Item::Value(_) | Item::Table(_)) => set_entry(query, "color", color),
         _ => None,
     }
@@ -167,31 +157,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn umbenennen() {
-        let text = "# oben\n[[dashboard]]\nuid = 'x'\ntitle = 'X'\n[[dashboard.row]]\ntitle = 'R'\n[[dashboard.row.panel]]\ntype  = 'stat'\ntitle = 'P' # Kommentar\nquery = 'q'\n";
+    fn renames() {
+        let text = "# top\n[[dashboard]]\nuid = 'x'\ntitle = 'X'\n[[dashboard.row]]\ntitle = 'R'\n[[dashboard.row.panel]]\ntype  = 'stat'\ntitle = 'P' # comment\nquery = 'q'\n";
         let change = |old: &str, new: &str| Rename {
             target: Target::Panel { row: 0, index: 0 },
             old: old.into(),
             new: new.into(),
         };
-        let new = set_title(text, "x", &change("P", " CPU \"neu\" ")).unwrap();
+        let new = set_title(text, "x", &change("P", " CPU \"new\" ")).unwrap();
         assert_eq!(
             &*parse(&new).unwrap().list[0].rows[0].panels[0].title,
-            "CPU \"neu\""
+            "CPU \"new\""
         );
-        // Alle anderen Zeilen unveraendert, der Kommentar bleibt stehen
         let changed: Vec<_> = text
             .lines()
             .zip(new.lines())
             .filter(|(a, b)| a != b)
             .collect();
-        assert!(changed.len() == 1 && changed[0].1.ends_with(" # Kommentar"));
+        assert!(changed.len() == 1 && changed[0].1.ends_with(" # comment"));
         assert_eq!(text.lines().count(), new.lines().count());
 
         for (target, old, line) in [(Target::Dashboard, "X", 3), (Target::Row(0), "R", 5)] {
             let c = Rename {
                 target,
-                ..change(old, "Neu")
+                ..change(old, "New")
             };
             let new = set_title(text, "x", &c).unwrap();
             for (i, (a, b)) in text.lines().zip(new.lines()).enumerate() {
@@ -203,16 +192,16 @@ mod tests {
             let result = set_title(text, "x", &change("P", bad));
             assert!(matches!(result, Err(EditError::Invalid(_))), "{bad}");
         }
-        let broken = set_title("kaputt", "x", &change("P", "Neu"));
+        let broken = set_title("broken", "x", &change("P", "New"));
         assert!(matches!(broken, Err(EditError::Broken(_))));
         for (uid, c) in [
-            ("x", change("Alt", "Neu")),
-            ("y", change("P", "Neu")),
+            ("x", change("Old", "New")),
+            ("y", change("P", "New")),
             (
                 "x",
                 Rename {
                     target: Target::Panel { row: 0, index: 1 },
-                    ..change("P", "Neu")
+                    ..change("P", "New")
                 },
             ),
         ] {
@@ -221,8 +210,8 @@ mod tests {
     }
 
     #[test]
-    fn umfaerben() {
-        let text = r#"containers = ["a", "b"] # Liste
+    fn recolors() {
+        let text = r#"containers = ["a", "b"] # list
 [[dashboard]]
 uid = "x"
 title = "X"
@@ -230,19 +219,19 @@ title = "X"
 title = "R"
 [[dashboard.row.panel]]
 type = "chart"
-title = "Viele"
+title = "Many"
 queries = [
-  { legend = "eins", query = 'q1' }, # erste
-  { legend = "zwei", color = "red", query = 'q2' },
+  { legend = "one", query = 'q1' }, # first
+  { legend = "two", color = "red", query = 'q2' },
 ]
 [[dashboard.row.panel]]
 type = "chart"
-title = "Namen"
+title = "Names"
 query = 'q'
 legend = "{{name}}"
 [[dashboard.row.panel]]
 type = "stat"
-title = "Zahl"
+title = "Number"
 query = 'q'
 [[dashboard.row.panel]]
 type = "chart"
@@ -251,7 +240,7 @@ query = 'q'
 legend = "{{name}}"
 by_container = true
 "#;
-        let titles = ["Viele", "Namen", "Zahl", "Container"];
+        let titles = ["Many", "Names", "Number", "Container"];
         let set = |text: &str, index: usize, query, series: &str, color| {
             let change = Recolor {
                 row: 0,
@@ -268,20 +257,20 @@ by_container = true
             (
                 0,
                 0,
-                "eins",
+                "one",
                 green,
                 "query = 'q1' }",
                 "query = 'q1', color = \"green\" }",
             ),
-            (0, 1, "zwei", green, "color = \"red\"", "color = \"green\""),
-            (0, 1, "zwei", None, "color = \"red\", ", ""),
+            (0, 1, "two", green, "color = \"red\"", "color = \"green\""),
+            (0, 1, "two", None, "color = \"red\", ", ""),
             (
                 2,
                 0,
                 "",
                 green,
-                "\"Zahl\"\nquery = 'q'\n",
-                "\"Zahl\"\nquery = 'q'\ncolor = \"green\"\n",
+                "\"Number\"\nquery = 'q'\n",
+                "\"Number\"\nquery = 'q'\ncolor = \"green\"\n",
             ),
             (
                 3,
@@ -297,7 +286,6 @@ by_container = true
                 text.replacen(old, new, 1)
             );
         }
-        // Kurven mit Label als Name: Farbe nach Name, und spurlos wieder weg
         let one = set(text, 1, 0, "Pi-hole (24 h)", green).unwrap();
         assert!(
             one.contains("legend = \"{{name}}\"\ncolors = { \"Pi-hole (24 h)\" = \"green\" }\n"),
@@ -323,6 +311,6 @@ by_container = true
             Err(Invalid(_))
         ));
         assert!(matches!(set(text, 3, 0, "Übrige", green), Err(Invalid(_))));
-        assert!(matches!(set(text, 0, 7, "eins", green), Err(Changed)));
+        assert!(matches!(set(text, 0, 7, "one", green), Err(Changed)));
     }
 }

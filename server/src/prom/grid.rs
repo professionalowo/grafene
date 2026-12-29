@@ -1,4 +1,3 @@
-//! Die gemeinsame Zeitachse aller Verlaeufe eines Dashboards.
 use grafene_shared::Grid;
 
 const SCRAPE_INTERVAL: i64 = 60;
@@ -6,7 +5,7 @@ const MAX_POINTS: i64 = 400;
 
 pub(super) fn grid(now: i64, range: u32) -> Grid {
     let range = i64::from(range);
-    // Auf ganze Abfrageintervalle gerundet, sonst springen die Kurven bei jeder Aktualisierung
+    // Rounded to whole steps, otherwise the curves jump on every refresh
     let step = (range / MAX_POINTS / SCRAPE_INTERVAL + 1) * SCRAPE_INTERVAL;
     let end = now / step * step;
     let len = range / step + 1;
@@ -17,7 +16,7 @@ pub(super) fn grid(now: i64, range: u32) -> Grid {
     }
 }
 
-/// Wie $__rate_interval bei Grafana: mindestens vier Messungen
+/// Like `$__rate_interval` in Grafana, at least four scrapes
 pub(super) fn rate_window(grid: Grid) -> String {
     let seconds = (grid.step + SCRAPE_INTERVAL).max(4 * SCRAPE_INTERVAL);
     format!("{seconds}s")
@@ -29,7 +28,7 @@ mod tests {
     use grafene_shared::RANGES;
 
     #[test]
-    fn zeitachse() {
+    fn time_grid() {
         for (range, _) in RANGES {
             let now = 1_798_501_909;
             let g = grid(now, range);

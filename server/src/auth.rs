@@ -1,5 +1,3 @@
-//! Ein Passwort aus der Config, danach eine zufaellige Sitzung im Cookie.
-//! Sitzungen liegen nur im RAM: Nach einem Neustart meldet man sich neu an.
 use crate::api::App;
 use axum::{
     Json,
@@ -18,14 +16,14 @@ use std::{
 use subtle::ConstantTimeEq;
 
 const COOKIE: &str = "grafene_session";
-/// Nur diese Adressen gehen ohne Anmeldung. Alles andere in `api::routes` ist gesperrt
+/// Open without a login, everything else in `api::routes` is protected
 const PUBLIC: [&str; 3] = ["/healthz", "/api/login", "/api/logout"];
 const LIFETIME: Duration = Duration::from_secs(7 * 24 * 3600);
 
 pub struct Auth {
     password: String,
     sessions: Mutex<HashMap<String, Instant>>,
-    /// Falsche Passwoerter werden nacheinander gebremst, auch bei parallelen Versuchen
+    /// Held during the delay after a wrong password, so parallel guesses have to wait too
     throttle: tokio::sync::Mutex<()>,
 }
 
@@ -92,7 +90,7 @@ pub async fn login(
     {
         let _slot = app.auth.throttle.lock().await;
         if !app.auth.check(&login.password) {
-            eprintln!("Anmeldung mit falschem Passwort");
+            eprintln!("Login with a wrong password");
             tokio::time::sleep(Duration::from_millis(500)).await;
             return StatusCode::UNAUTHORIZED.into_response();
         }
@@ -103,7 +101,7 @@ pub async fn login(
             (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
         }
         Err(e) => {
-            eprintln!("Kein Zufall verfuegbar: {e}");
+            eprintln!("No randomness available: {e}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -134,19 +132,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn passwort_und_sitzung() {
-        let auth = Auth::new("geheim".into());
-        assert!(auth.check("geheim"));
-        assert!(!auth.check("geheim2") && !auth.check("") && !auth.check("Geheim"));
+    fn password_and_session() {
+        let auth = Auth::new("secret".into());
+        assert!(auth.check("secret"));
+        assert!(!auth.check("secret2") && !auth.check("") && !auth.check("Secret"));
         let token = auth.create().unwrap();
         assert_eq!(token.len(), 64);
         assert!(auth.valid(&token) && !auth.valid("") && !auth.valid("abc"));
-        auth.sessions().insert("alt".into(), Instant::now());
-        assert!(!auth.valid("alt"));
+        auth.sessions().insert("old".into(), Instant::now());
+        assert!(!auth.valid("old"));
     }
 
     #[test]
-    fn cookie_lesen() {
+    fn reads_cookie() {
         let mut h = HeaderMap::new();
         h.insert(
             header::COOKIE,

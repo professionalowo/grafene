@@ -1,9 +1,8 @@
-//! Was bei einer Abfrage schiefgehen kann.
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub(super) enum PrometheusError {
-    /// Verbindungsproblem, ein neuer Versuch kann helfen
+    /// Worth retrying
     #[error("Prometheus nicht erreichbar")]
     Unreachable,
     #[error("Prometheus antwortet nicht rechtzeitig")]

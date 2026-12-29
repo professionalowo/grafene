@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-// Ein Thread reicht: grafene wartet fast nur auf Prometheus. Jeder weitere kostet Speicher
+// grafene mostly waits for Prometheus, more threads would only cost memory
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let config = Config::load()?;
@@ -27,15 +27,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
         prometheus: prom::Prometheus::new(&config.prometheus)?,
     });
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
-    println!("grafene laeuft auf {}", listener.local_addr()?);
+    println!("grafene is listening on {}", listener.local_addr()?);
     tokio::select! {
         result = async { axum::serve(listener, api::router(app, &config.web_dir)).await } => result?,
-        () = stop() => println!("Beendet"),
+        () = stop() => println!("Stopped"),
     }
     Ok(())
 }
 
-/// Als PID 1 im Container muss SIGTERM selbst behandelt werden, sonst wartet docker stop 10 s
+/// PID 1 in a container has no default handler for SIGTERM
 async fn stop() {
     #[cfg(unix)]
     {
@@ -51,7 +51,6 @@ async fn stop() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-/// Fuer Docker: Im Image gibt es weder Shell noch curl
 fn healthcheck(port: u16) -> Result<(), Box<dyn Error>> {
     let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
@@ -61,6 +60,6 @@ fn healthcheck(port: u16) -> Result<(), Box<dyn Error>> {
     if &status == b"HTTP/1.1 200" {
         Ok(())
     } else {
-        Err("nicht bereit".into())
+        Err("not ready".into())
     }
 }

@@ -1,4 +1,3 @@
-//! Liest die Dashboards aus einer TOML-Datei. Das Format ist in dashboards.toml beschrieben.
 mod edit;
 mod error;
 mod store;
@@ -13,13 +12,12 @@ use std::{
     sync::Arc,
 };
 
-/// Gilt, wenn in der Config keine eigene Datei angegeben ist
 const BUILT_IN: &str = include_str!("../../../dashboards.toml");
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Boards {
-    /// Container mit fester Farbe
+    /// The place in the list is the color
     #[serde(default)]
     pub containers: Box<[Container]>,
     #[serde(rename = "dashboard")]
@@ -36,7 +34,7 @@ impl Boards {
     }
 }
 
-/// Name eines Docker-Containers. Nur erlaubte Zeichen, weil er in die Abfragen eingesetzt wird
+/// Restricted characters, because the name is inserted into queries
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(try_from = "Box<str>")]
 pub struct Container(Box<str>);
@@ -59,8 +57,6 @@ impl Container {
     }
 }
 
-/// Texte liegen als Arc<str> oder Box<str> vor, weil sie sich nach dem Laden nicht mehr aendern.
-/// Arc, wo die Antwort an den Browser denselben Text mitbenutzt
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Board {
@@ -89,7 +85,7 @@ pub struct Panel {
     query: Option<Box<str>>,
     legend: Option<Box<str>>,
     color: Option<Color>,
-    /// Nach dem Laden immer gefuellt, auch wenn in der Datei nur `query` steht
+    /// Always filled after loading, even if the file only has `query`
     #[serde(default)]
     pub queries: Vec<Query>,
     #[serde(default)]
@@ -107,7 +103,7 @@ pub struct Panel {
     pub stacked: bool,
     #[serde(default)]
     pub by_container: bool,
-    /// Farbe nach Beschriftung, fuer Abfragen mit mehreren Kurven
+    /// By series name, for queries that return several series
     #[serde(default)]
     pub colors: HashMap<Box<str>, Color>,
 }
@@ -140,10 +136,8 @@ impl Panel {
         if !below && self.warn.is_none() && self.critical.is_none() {
             return Box::default();
         }
-        // Mehr als drei Stufen gibt es nicht
         let mut steps = Vec::with_capacity(3);
         if below {
-            // Von unten nach oben: rot, gelb, gruen
             let mut from = f64::MIN;
             for (limit, level) in [
                 (self.critical_below, Level::Critical),
@@ -163,7 +157,6 @@ impl Panel {
         steps.into_boxed_slice()
     }
 
-    /// Bringt `query` und `queries` auf eine Form und prueft alles, was TOML allein nicht prueft
     fn prepare(&mut self, containers: &str) -> Result<(), &'static str> {
         self.collect_queries()?;
         for q in &mut self.queries {
@@ -214,7 +207,7 @@ impl Panel {
     fn check_limits(&self) -> Result<(), &'static str> {
         let above = [self.warn, self.critical];
         let below = [self.warn_below, self.critical_below];
-        // TOML kennt nan und inf, JSON nicht: Der Browser koennte das Dashboard nicht lesen
+        // TOML allows nan and inf, JSON does not
         if above.iter().chain(&below).flatten().any(|v| !v.is_finite()) {
             return Err("warn und critical muessen normale Zahlen sein");
         }
@@ -271,12 +264,12 @@ mod tests {
     }
 
     #[test]
-    fn mitgelieferte_datei_ist_gueltig() {
+    fn built_in_file_is_valid() {
         assert_eq!(parse(BUILT_IN).unwrap().list.len(), 5);
     }
 
     #[test]
-    fn felder() {
+    fn reads_fields() {
         let b = panel("query = 'x{name=~\"$containers\"}'\nwarn_below = 600").unwrap();
         let p = &b.list[0].rows[0].panels[0];
         assert_eq!(&*p.queries[0].query, "x{name=~\"a|b\"}");
@@ -306,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn fehler_werden_gemeldet() {
+    fn reports_errors() {
         for (fields, part) in [
             ("", "query fehlt"),
             ("query = 'x'\nqueries = [{ query = 'y' }]", "nicht beides"),
@@ -329,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn containernamen() {
+    fn container_names() {
         let read = |name: &str| Container::try_from(Box::from(name));
         assert_eq!(
             read("node-exporter_1.a").unwrap().name(),

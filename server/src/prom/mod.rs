@@ -1,4 +1,3 @@
-//! Fragt Prometheus ab und fuellt die Dashboards mit Werten.
 mod client;
 mod error;
 mod grid;
@@ -19,7 +18,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// Worauf sich alle Abfragen eines Dashboards beziehen
 #[derive(Clone, Copy)]
 struct Scope<'a> {
     containers: &'a [Container],
@@ -80,7 +78,6 @@ impl Prometheus {
         }
     }
 
-    /// Fuehrt die Ergebnisse aller Abfragen eines Panels zusammen
     async fn data(&self, def: &boards::Panel, scope: Scope<'_>) -> Result<Data, PrometheusError> {
         let queries = (0..def.queries.len()).map(|index| self.query(def, index, scope));
         let (mut now, mut series) = (vec![], vec![]);
@@ -103,7 +100,6 @@ impl Prometheus {
         })
     }
 
-    /// Holt nur, was die Art des Panels braucht: aktuelle Werte, Verlauf oder beides
     async fn query(
         &self,
         def: &boards::Panel,
@@ -134,7 +130,6 @@ impl Prometheus {
     }
 }
 
-/// Ergebnis einer einzelnen Abfrage
 struct Answer {
     now: Box<[Reading]>,
     series: Box<[Series]>,

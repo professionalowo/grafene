@@ -1,4 +1,3 @@
-//! Die Antworten von Prometheus als Rust-Typen.
 use serde::{Deserialize, Deserializer, de::Visitor};
 use serde_json::value::RawValue;
 use std::{
@@ -7,7 +6,6 @@ use std::{
     fmt,
 };
 
-/// Alles mit 'a zeigt in den Text der Antwort, statt ihn zu kopieren
 #[derive(Deserialize)]
 pub(super) struct Response<'a> {
     #[serde(borrow)]
@@ -25,22 +23,21 @@ pub(super) struct ResultData<'a> {
 pub(super) struct Sample<'a> {
     #[serde(borrow)]
     pub(super) metric: Labels<'a>,
-    /// Bei /query
+    /// From `/query`
     pub(super) value: Option<Measurement>,
-    /// Bei /query_range eine Liste von `Measurement`, wird erst in `points` gelesen
+    /// From `/query_range`, a list of `Measurement` that `points` reads
     #[serde(borrow)]
     pub(super) values: Option<&'a RawValue>,
 }
 
-/// Kommt als Liste mit zwei Eintraegen, serde fuellt die Felder der Reihe nach
+/// Arrives as an array with two entries, serde fills the fields in order
 #[derive(Deserialize)]
 pub(super) struct Measurement {
     pub(super) time: f64,
     pub(super) value: Value,
 }
 
-/// Prometheus schickt Zahlen als Text. Direkt gelesen braucht nicht jeder Messpunkt einen
-/// eigenen String. NaN und Inf zaehlen als "kein Wert"
+/// Arrives as text. NaN and Inf count as no value
 #[derive(Debug, PartialEq)]
 pub(super) struct Value(pub(super) Option<f64>);
 
@@ -50,7 +47,7 @@ impl<'de> Deserialize<'de> for Value {
         impl Visitor<'_> for Text {
             type Value = Value;
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("eine Zahl als Text")
+                f.write_str("a number as text")
             }
             fn visit_str<E>(self, text: &str) -> Result<Value, E> {
                 Ok(Value(text.parse().ok().filter(|v: &f64| v.is_finite())))
@@ -60,7 +57,6 @@ impl<'de> Deserialize<'de> for Value {
     }
 }
 
-/// Kopiert nur, wenn im JSON etwas maskiert ist, etwa ein Anfuehrungszeichen
 #[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 struct Text<'a>(#[serde(borrow)] Cow<'a, str>);
 
@@ -74,7 +70,6 @@ impl Borrow<str> for Text<'_> {
 pub(super) struct Labels<'a>(#[serde(borrow)] BTreeMap<Text<'a>, Text<'a>>);
 
 impl Labels<'_> {
-    /// Setzt Labels fuer {{name}} ein. Unbekannte Platzhalter bleiben stehen
     pub(super) fn fill(&self, template: &str) -> String {
         let mut out = String::new();
         let mut rest = template;
@@ -97,7 +92,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn messwerte_lesen() {
+    fn reads_measurements() {
         let json =
             r#"[[1, "1.5"], [2.5, "NaN"], [3, "+Inf"], [4, "-2e-3"], [5, "\u0031"], [6, ""]]"#;
         let values: Vec<Measurement> = serde_json::from_str(json).unwrap();
@@ -111,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn beschriftung() {
+    fn fills_legend() {
         let labels: Labels = serde_json::from_str(r#"{"port": "22", "protokoll": "TCP"}"#).unwrap();
         assert_eq!(labels.fill("Port {{port}} {{protokoll}}"), "Port 22 TCP");
         for (template, text) in [
@@ -123,11 +118,9 @@ mod tests {
         ] {
             assert_eq!(labels.fill(template), text);
         }
-        // Eingesetzte Werte sind selbst keine Vorlage
         let labels: Labels =
             serde_json::from_str(r#"{"a": "{{b}}", "b": "x", "c": "\"\u00e4\""}"#).unwrap();
         assert_eq!(labels.fill("{{a}}"), "{{b}}");
-        // Nur maskierter Text wird kopiert
         assert_eq!(labels.fill("{{c}}"), "\"ä\"");
         let borrowed = |key: &str| matches!(labels.0[key].0, Cow::Borrowed(_));
         assert!(borrowed("a") && !borrowed("c"));

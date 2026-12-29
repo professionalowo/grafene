@@ -1,4 +1,3 @@
-//! Die Schnittstelle zum Browser: alle Adressen und was sie tun.
 use crate::{
     auth,
     boards::{self, EditError},
@@ -20,14 +19,13 @@ use tower_http::{
     set_header::SetResponseHeaderLayer,
 };
 
-/// Was alle Anfragen gemeinsam benutzen
 pub struct App {
     pub auth: auth::Auth,
     pub boards: boards::Store,
     pub prometheus: prom::Prometheus,
 }
 
-/// Neue Adressen brauchen von selbst eine Anmeldung, Ausnahmen stehen in `auth::PUBLIC`
+/// New routes require a login, exceptions are listed in `auth::PUBLIC`
 fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/boards", get(list))
@@ -39,20 +37,18 @@ fn routes() -> Router<Arc<App>> {
         .route("/healthz", get(|| async { "ok" }))
 }
 
-/// `web_dir` ist der Ordner mit dem gebauten Frontend
 pub fn router(app: Arc<App>, web_dir: &std::path::Path) -> Router {
     let header = |name: HeaderName, value| {
         SetResponseHeaderLayer::overriding(name, HeaderValue::from_static(value))
     };
     let api = routes()
         .layer(middleware::from_fn_with_state(app.clone(), auth::require))
-        // Stufe 1 braucht rund ein Siebtel der Rechenzeit und wird nur wenig groesser
         .layer(CompressionLayer::new().quality(CompressionLevel::Fastest))
         .layer(header(header::CACHE_CONTROL, "no-store"));
-    // Die Webseite selbst ist offen, sonst gaebe es kein Anmeldeformular
+    // Public, because the login form is part of it
     let files = Router::new()
         .fallback_service(ServeDir::new(web_dir).precompressed_gzip())
-        // Browser fragen immer nach, ob sich etwas geaendert hat (304)
+        // Browsers still cache, but revalidate on every use
         .layer(header(header::CACHE_CONTROL, "no-cache"));
     api.merge(files)
         .layer(header(
@@ -97,7 +93,6 @@ async fn board(
     }))
 }
 
-/// Der Browser zeigt den Text als Meldung an
 impl IntoResponse for EditError {
     fn into_response(self) -> Response {
         let status = match self {
@@ -110,7 +105,7 @@ impl IntoResponse for EditError {
     }
 }
 
-/// Speichert in einem eigenen Thread. Der einzige andere bearbeitet solange weiter Anfragen
+/// Runs on the blocking pool, so the single async thread keeps serving requests
 async fn save(
     change: impl FnOnce() -> Result<(), EditError> + Send + 'static,
 ) -> Result<StatusCode, EditError> {

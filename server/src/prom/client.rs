@@ -1,4 +1,3 @@
-//! Die Verbindung zu Prometheus: Abfragen schicken, bei Bedarf wiederholen, Antworten lesen.
 use super::{
     error::PrometheusError,
     points::points,
@@ -8,14 +7,10 @@ use grafene_shared::{Grid, Reading, Series};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
-/// So viele Abfragen laufen gleichzeitig. Jede braucht Platz fuer ihre Antwort, und jede offene
-/// Verbindung behaelt ihren Lesepuffer. Mehr als 6 machten es auf dem Server nicht mehr schneller
+/// More than 6 was not faster when measured, and every connection costs memory
 const PARALLEL: usize = 6;
-/// So oft wird eine Abfrage versucht, wenn Prometheus nicht erreichbar ist
 const ATTEMPTS: u32 = 3;
-/// Pause nach dem ersten Versuch, danach jeweils doppelt so lang
 const FIRST_PAUSE: Duration = Duration::from_millis(200);
-/// So lange bleiben unbenutzte Verbindungen offen
 const KEEP_OPEN: Duration = Duration::from_secs(2);
 
 pub struct Prometheus {
@@ -37,7 +32,6 @@ impl Prometheus {
         })
     }
 
-    /// Versucht es bei Verbindungsproblemen noch einmal, mit wachsenden Pausen
     async fn get<T>(
         &self,
         path: &str,
@@ -55,15 +49,14 @@ impl Prometheus {
         self.try_get(path, params, &read).await
     }
 
-    /// Ein einzelner Versuch. Belegt nur so lange einen Platz, nicht in den Pausen dazwischen.
-    /// `read` macht aus der Antwort das Ergebnis, danach ist ihr Speicher sofort wieder frei
+    /// Holds a slot for one attempt only, not during the pauses in between
     async fn try_get<T>(
         &self,
         path: &str,
         params: &[(&str, &str)],
         read: impl Fn(&[Sample]) -> serde_json::Result<T>,
     ) -> Result<T, PrometheusError> {
-        // Schlaegt nur fehl, wenn die Semaphore geschlossen wird, und das passiert nie
+        // Only fails if the semaphore is closed, which never happens
         let _slot = self.slots.acquire().await;
         let request = self
             .http
@@ -71,7 +64,7 @@ impl Prometheus {
             .query(params);
         let unreachable = |e: reqwest::Error| {
             eprintln!("Prometheus: {e:?}");
-            // Nach der vollen Wartezeit nicht noch einmal genauso lange warten
+            // Another attempt would wait just as long
             if e.is_timeout() {
                 PrometheusError::Timeout
             } else {
@@ -86,8 +79,8 @@ impl Prometheus {
         let status = response.status();
         let body = response.bytes().await.map_err(unreachable)?;
         let response: Response = serde_json::from_slice(&body).map_err(|e| {
-            // Beim Starten kommt 503 mit einfachem Text. Fehler einer Abfrage kommen auch bei 503
-            // als JSON, deshalb entscheidet der Status erst, wenn sich der Inhalt nicht lesen laesst
+            // While starting, Prometheus sends 503 with plain text. Query errors can also be 503,
+            // but with JSON, so the status only counts if the body cannot be read
             if status.is_server_error() {
                 eprintln!("Prometheus: {status}");
                 PrometheusError::Unreachable
@@ -101,7 +94,6 @@ impl Prometheus {
         }
     }
 
-    /// Werte zu einem Zeitpunkt
     pub(super) async fn instant(
         &self,
         query: &str,
@@ -121,7 +113,6 @@ impl Prometheus {
         .await
     }
 
-    /// Verlauf ueber die ganze Zeitachse
     pub(super) async fn range(
         &self,
         query: &str,
@@ -153,8 +144,8 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    /// Fragt ein falsches Prometheus, das der Reihe nach diese Antworten schickt und jeweils
-    /// auflegt. Eine leere Antwort heisst: gar nicht antworten. Dazu die Zahl der Anfragen
+    /// Queries a fake Prometheus that sends `answers` in order, an empty one means no reply.
+    /// Also returns the number of requests
     async fn ask(answers: &[&str]) -> (Result<usize, PrometheusError>, usize) {
         use std::{
             io::{Read, Write},
@@ -191,21 +182,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fehler_und_neue_versuche() {
+    async fn errors_and_retries() {
         use PrometheusError::{Empty, Query, Timeout, Unexpected, Unreachable};
         let ok = &*answer("200 OK", r#"{"data": {"result": []}}"#);
         let starting = &*answer("503 Service Unavailable", "Service Unavailable");
-        // Reisst mitten in der Antwort ab
         let torn = &ok[..ok.len() - 5];
         assert!(matches!(ask(&[ok]).await, (Ok(0), 1)));
         assert!(matches!(ask(&[starting, torn, ok]).await, (Ok(0), 3)));
         let down = ask(&[starting, starting, starting, ok]).await;
         assert!(matches!(down, (Err(Unreachable), 3)));
 
-        // Hier hilft kein neuer Versuch
-        let slow = answer("503 Service Unavailable", r#"{"error": "zu langsam"}"#);
+        let slow = answer("503 Service Unavailable", r#"{"error": "too slow"}"#);
         let slow = ask(&[&slow, ok]).await;
-        assert!(matches!(slow, (Err(Query(message)), 1) if message == "zu langsam"));
+        assert!(matches!(slow, (Err(Query(message)), 1) if message == "too slow"));
         let broken = ask(&[&answer("200 OK", "hmm?"), ok]).await;
         assert!(matches!(broken, (Err(Unexpected), 1)));
         let empty = ask(&[&answer("200 OK", "{}"), ok]).await;

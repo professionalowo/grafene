@@ -1,4 +1,3 @@
-//! Haelt die Dashboards aktuell und speichert Aenderungen an der Datei.
 use super::{
     BUILT_IN, Boards, EditError,
     edit::{set_color, set_title},
@@ -13,11 +12,11 @@ use std::{
     time::SystemTime,
 };
 
-/// Erst daneben schreiben, dann ersetzen: So ist die Datei nie halb geschrieben
+/// Writes next to the file and renames, so it is never half written
 fn replace(path: &Path, text: &str) -> std::io::Result<()> {
-    // Bei einem Symlink das Ziel ersetzen, nicht den Link
+    // Replace the target of a symlink, not the link
     let path = path.canonicalize()?;
-    let temp = path.with_extension("toml.neu");
+    let temp = path.with_extension("toml.new");
     let write = || {
         let mut file = std::fs::File::create(&temp)?;
         file.write_all(text.as_bytes())?;
@@ -31,22 +30,19 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     result
 }
 
-/// Haelt den letzten gueltigen Stand und liest die Datei neu ein, wenn sie sich geaendert hat
 pub struct Store {
     path: Option<PathBuf>,
     state: Mutex<State>,
-    /// Belegt, solange eine Aenderung gespeichert wird. Getrennt von `state`, damit `get` nicht
-    /// auf die Festplatte warten muss
+    /// Held while an edit is saved. Separate from `state`, so `get` never waits for the disk
     editing: Mutex<()>,
 }
 
 struct State {
-    /// None, wenn die Datei beim naechsten Mal auf jeden Fall gelesen werden soll
+    /// `None` forces a reload
     stamp: Option<Stamp>,
     current: Current,
 }
 
-/// Zeigt eine Aenderung an der Datei, ohne sie zu lesen
 #[derive(PartialEq)]
 struct Stamp {
     modified: SystemTime,
@@ -63,7 +59,7 @@ impl Stamp {
     }
 }
 
-/// Aktuelle Dashboards und, falls die Datei gerade kaputt ist, der Grund
+/// While `error` is set, `boards` is the last valid state
 #[derive(Clone)]
 pub struct Current {
     pub boards: Arc<Boards>,
@@ -72,7 +68,7 @@ pub struct Current {
 
 impl State {
     fn reload(&mut self, path: &Path) {
-        // Vor dem Lesen: Aendert sich die Datei dazwischen, wird sie beim naechsten Mal neu gelesen
+        // Taken before reading, so a change in between triggers another reload
         let stamp = Stamp::of(path);
         if let Ok(stamp) = &stamp
             && self.stamp.as_ref() == Some(stamp)
@@ -92,7 +88,7 @@ impl State {
         };
         match parse(&text) {
             Ok(boards) => {
-                println!("{} neu geladen", path.display());
+                println!("{} reloaded", path.display());
                 self.current = Current {
                     boards: Arc::new(boards),
                     error: None,
@@ -148,13 +144,12 @@ impl Store {
         self.edit(|text| set_color(text, uid, change))
     }
 
-    /// Wartet auf die Festplatte, deshalb nicht direkt aus async aufrufen
+    /// Waits for the disk, do not call from async code
     fn edit(
         &self,
         change: impl FnOnce(&str) -> Result<String, EditError>,
     ) -> Result<(), EditError> {
         let path = self.path.as_ref().ok_or(EditError::ReadOnly)?;
-        // Gesperrt bis zum Schluss, damit sich zwei Aenderungen nicht ueberschreiben
         let _editing = self.editing.lock().unwrap_or_else(|e| e.into_inner());
         let failed = |e: std::io::Error| {
             eprintln!("{}: {e}", path.display());
@@ -164,7 +159,6 @@ impl Store {
         replace(path, &change(&text)?).map_err(failed)
     }
 
-    /// Liest die Datei neu ein, wenn sie sich geaendert hat
     pub fn get(&self) -> Current {
         let mut state = self.lock();
         if let Some(path) = &self.path {
@@ -180,7 +174,7 @@ mod tests {
     use grafene_shared::Target;
 
     #[test]
-    fn umbenennen_speichert() {
+    fn rename_saves() {
         let path = std::env::temp_dir().join(format!("grafene-name-{}.toml", std::process::id()));
         std::fs::write(&path, BUILT_IN).unwrap();
         let store = Store::open(Some(path.clone())).unwrap();
@@ -188,23 +182,23 @@ mod tests {
         let change = Rename {
             target: Target::Panel { row: 0, index: 1 },
             old: old.to_string(),
-            new: "Umbenannt".into(),
+            new: "Renamed".into(),
         };
         store.rename("uebersicht", &change).unwrap();
         let Current { boards, error } = store.get();
-        assert!(*boards.list[0].rows[0].panels[1].title == *"Umbenannt" && error.is_none());
+        assert!(*boards.list[0].rows[0].panels[1].title == *"Renamed" && error.is_none());
         let saved = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
-            saved.replacen("title = \"Umbenannt\"", &format!("title = \"{old}\""), 1),
+            saved.replacen("title = \"Renamed\"", &format!("title = \"{old}\""), 1),
             BUILT_IN
         );
-        assert!(!path.with_extension("toml.neu").exists());
+        assert!(!path.with_extension("toml.new").exists());
         std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
-    fn gleichzeitig_umbenennen() {
-        let path = std::env::temp_dir().join(format!("grafene-viele-{}.toml", std::process::id()));
+    fn concurrent_renames() {
+        let path = std::env::temp_dir().join(format!("grafene-many-{}.toml", std::process::id()));
         std::fs::write(&path, BUILT_IN).unwrap();
         let store = Store::open(Some(path.clone())).unwrap();
         let boards = store.get().boards;
@@ -213,41 +207,40 @@ mod tests {
                 let change = Rename {
                     target: Target::Dashboard,
                     old: board.title.to_string(),
-                    new: format!("Neu {}", board.uid),
+                    new: format!("New {}", board.uid),
                 };
                 let store = &store;
                 scope.spawn(move || store.rename(&board.uid, &change).unwrap());
             }
         });
-        // Keine Aenderung hat eine andere ueberschrieben
         for board in &store.get().boards.list {
-            assert_eq!(*board.title, format!("Neu {}", board.uid));
+            assert_eq!(*board.title, format!("New {}", board.uid));
         }
         std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
-    fn neu_laden() {
+    fn reloads() {
         let path = std::env::temp_dir().join(format!("grafene-test-{}.toml", std::process::id()));
         std::fs::write(&path, BUILT_IN).unwrap();
         let store = Store::open(Some(path.clone())).unwrap();
-        std::fs::write(&path, "kaputt").unwrap();
+        std::fs::write(&path, "broken").unwrap();
         let Current { boards, error } = store.get();
         assert!(boards.list.len() == 5 && error.is_some());
-        std::fs::write(&path, BUILT_IN.replacen("title = \"", "title = \"Neu", 1)).unwrap();
+        std::fs::write(&path, BUILT_IN.replacen("title = \"", "title = \"New", 1)).unwrap();
         let Current { boards, error } = store.get();
-        assert!(boards.list[0].title.starts_with("Neu") && error.is_none());
+        assert!(boards.list[0].title.starts_with("New") && error.is_none());
         std::fs::remove_file(&path).unwrap();
         let Current { boards, error } = store.get();
-        assert!(boards.list[0].title.starts_with("Neu") && error.is_some());
+        assert!(boards.list[0].title.starts_with("New") && error.is_some());
     }
 
     #[test]
-    fn eingebaute_bleiben() {
+    fn built_in_is_read_only() {
         let change = Rename {
             target: Target::Dashboard,
             old: "DNS".into(),
-            new: "Neu".into(),
+            new: "New".into(),
         };
         let store = Store::open(None).unwrap();
         assert!(!store.editable());
