@@ -88,6 +88,13 @@ fn watch_theme() -> Dark {
         }
     };
     let dark = RwSignal::new(is_dark());
+    // Leiste des Browsers wie die Kopfzeile, siehe --surface in style.css
+    Effect::new(move || {
+        let color = if dark.get() { "#191919" } else { "#fff" };
+        if let Ok(Some(meta)) = document().query_selector("meta[name=theme-color]") {
+            let _ = meta.set_attribute("content", color);
+        }
+    });
     if let Some(system) = system {
         let changed = Closure::<dyn FnMut()>::new(move || dark.set(is_dark()));
         system.set_onchange(Some(changed.as_ref().unchecked_ref()));
