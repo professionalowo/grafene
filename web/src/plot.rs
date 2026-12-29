@@ -20,7 +20,7 @@ pub struct Curve {
     pub runs: Box<[Box<[Point]>]>,
 }
 
-/// Stelle im Diagramm in CSS-Pixeln, gemessen von oben links
+/// Stelle im Diagramm, gemessen von oben links: in CSS-Pixeln, bei `line` als Anteil von 0 bis 1
 #[derive(Clone, Copy)]
 pub struct Position {
     pub x: f32,
@@ -428,9 +428,9 @@ fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Box<[Curve]>>, line_width: f32) -> 
     view! { <canvas node_ref=canvas aria-hidden="true"></canvas> }
 }
 
-fn line(points: impl Iterator<Item = (f32, f32)>) -> String {
+fn line(points: impl Iterator<Item = Position>) -> String {
     let mut d = String::new();
-    for (i, (x, y)) in points.enumerate() {
+    for (i, Position { x, y }) in points.enumerate() {
         let command = if i == 0 { "M" } else { "L" };
         let _ = write!(d, "{command}{:.1} {:.1}", x * 1000.0, y * 1000.0);
     }
@@ -443,13 +443,13 @@ fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
         .map(|curve| {
             let (mut stroke, mut area) = (String::new(), String::new());
             for run in &curve.runs {
-                let upper = line(run.iter().map(|p| (p.x, p.y)));
+                let upper = line(run.iter().map(|p| Position { x: p.x, y: p.y }));
                 stroke.push_str(&upper);
                 if run.len() == 1 {
                     // Strich der Laenge 0 ergibt einen Punkt
                     stroke.push_str("h0");
                 } else if curve.fill > 0.0 {
-                    let lower = line(run.iter().rev().map(|p| (p.x, p.floor)));
+                    let lower = line(run.iter().rev().map(|p| Position { x: p.x, y: p.floor }));
                     let _ = write!(area, "{upper}L{}Z", &lower[1..]);
                 }
             }
