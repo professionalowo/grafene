@@ -11,22 +11,9 @@ use wasm_bindgen::JsCast;
 /// So lange Luecken werden noch verbunden
 const MAX_GAP: i64 = 240;
 
-/// Zerlegt die Messpunkte an Luecken in zusammenhaengende Stuecke
-fn runs(present: impl Iterator<Item = usize>, step: i64) -> Box<[Vec<usize>]> {
-    let mut out: Vec<Vec<usize>> = vec![];
-    for i in present {
-        match out.last_mut() {
-            Some(run)
-                if run
-                    .last()
-                    .is_some_and(|l| i - l == 1 || (i - l) as i64 * step <= MAX_GAP) =>
-            {
-                run.push(i)
-            }
-            _ => out.push(vec![i]),
-        }
-    }
-    out.into_boxed_slice()
+/// Zerlegt die Punkte mit Messwert an Luecken in zusammenhaengende Stuecke
+fn runs(present: &[usize], step: i64) -> impl Iterator<Item = &[usize]> {
+    present.chunk_by(move |a, b| b - a == 1 || (b - a) as i64 * step <= MAX_GAP)
 }
 
 fn x(i: usize, len: usize) -> f32 {
@@ -35,7 +22,7 @@ fn x(i: usize, len: usize) -> f32 {
 
 fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) -> Box<[Curve]> {
     let any = |i: &usize| series.iter().any(|s| s.value(*i).is_some());
-    let shared = stacked.then(|| runs((0..grid.len).filter(any), grid.step));
+    let shared: Option<Box<[usize]>> = stacked.then(|| (0..grid.len).filter(any).collect());
     let mut base = vec![0.0; grid.len];
     let fill = match (stacked, series.len()) {
         (true, _) => 0.35,
@@ -46,15 +33,16 @@ fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64)
         .iter()
         .map(|s| {
             let value = |i: usize| s.value(i);
-            let own = || runs((0..grid.len).filter(|i| value(*i).is_some()), grid.step);
+            let own =
+                || -> Box<[usize]> { (0..grid.len).filter(|i| value(*i).is_some()).collect() };
             let point = |i: usize| Point {
                 x: x(i, grid.len),
                 y: y(base[i] + value(i).unwrap_or(0.0)) as f32,
                 floor: if stacked { y(base[i]) as f32 } else { 1.0 },
             };
-            let draw = |runs: &[Vec<usize>]| {
-                let points = |run: &Vec<usize>| run.iter().map(|i| point(*i)).collect();
-                runs.iter().map(points).collect()
+            let draw = |present: &[usize]| {
+                let points = |run: &[usize]| run.iter().map(|i| point(*i)).collect();
+                runs(present, grid.step).map(points).collect()
             };
             let runs = match &shared {
                 Some(shared) => draw(shared),
@@ -453,13 +441,10 @@ mod tests {
     #[test]
     fn luecken() {
         // 5 - 1 = 4 Minuten wird verbunden, 10 - 5 = 5 Minuten nicht
-        assert_eq!(
-            *runs([0, 1, 5, 10].into_iter(), 60),
-            [vec![0, 1, 5], vec![10]]
-        );
+        assert!(runs(&[0, 1, 5, 10], 60).eq([&[0, 1, 5][..], &[10]]));
         // Bei grossem Abstand zaehlen nur direkte Nachbarn als verbunden
-        assert_eq!(*runs([0, 1, 3].into_iter(), 3600), [vec![0, 1], vec![3]]);
-        assert!(runs([].into_iter(), 60).is_empty());
+        assert!(runs(&[0, 1, 3], 3600).eq([&[0, 1][..], &[3]]));
+        assert_eq!(runs(&[], 60).count(), 0);
     }
 
     #[test]
