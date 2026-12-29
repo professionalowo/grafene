@@ -1,5 +1,73 @@
-# Rules for this repository
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+grafene is a small Prometheus dashboard, all in Rust: axum on the server, Leptos (client-side WebAssembly) in the browser.
+
+## Rules
 
 - Code files are English only: names, comments, doc comments, test names and log output.
   This covers Rust, WGSL, JavaScript, HTML, CSS, TOML, the Dockerfile and scripts.
-- Exception: text shown to the user in the web interface stays German.
+  Older code is still partly German; write new and changed code in English.
+- Exception: text shown to the user in the web interface stays German. This includes the messages of
+  `EditError` and `PrometheusError` and the config errors from `boards`, which the browser displays.
+- `README.md` and commit messages are German.
+
+## Commands
+
+`server` is the only default member, so plain `cargo test` or `cargo clippy` skips `shared` and `web`.
+
+    cargo fmt
+    cargo clippy -p grafene -p grafene-shared --all-targets -- -D warnings
+    cargo clippy -p grafene-web --target wasm32-unknown-unknown -- -D warnings
+    cargo clippy -p grafene-web --tests -- -D warnings
+    cargo test -p grafene -p grafene-shared
+    cargo test -p grafene-web                # runs natively, no browser needed
+    cargo test -p grafene-web geometry       # only tests whose path contains "geometry"
+
+Set `CARGO_TARGET_DIR=target/web` for the `web` commands to run them in parallel with the others.
+
+Run locally: `README.md` has the steps. The `wasm-bindgen` CLI must match the version in `Cargo.lock`, and
+`grafene.toml` (copied from `grafene.example.toml`, gitignored because it holds the password) needs
+`web_dir = "dist"`. `GRAFENE_CONFIG` points the server at another config file.
+
+Image: `docker build -t grafene .`, with `--platform linux/arm64` to cross-build for an ARM server.
+
+## Architecture
+
+`shared` holds the types both sides serialize (`Board`, `Panel`, `Series`, `Color`, `Rename`, ...) plus number
+and axis formatting. Changing a type there changes the JSON API for both sides at once.
+
+**Request flow.** The browser requests `/api/board/{uid}?range=`. The server looks up the definition in
+`boards::Store`, `prom` runs all PromQL queries of that board concurrently (a semaphore limits the total) and
+returns one `Board` with all values. The browser never sends PromQL. Every series of a board shares one `Grid`
+(start, step, length), so `Series.points` is a plain array with `None` for gaps. `prom/points.rs` places samples
+on that grid while deserializing.
+
+**Dashboards are data.** `dashboards.toml` defines them, and its header documents the format. The file is also
+compiled in as the fallback when the config names no other, which is read-only. `Store::get` checks the file's
+modification time and length on each request and reloads it when they change. If the new file is broken, the last
+valid state stays active and the error is sent along as `config_error`.
+
+**Editing from the UI** (renaming, colors) rewrites that same file through `toml_edit`, so comments and
+formatting survive. Edits carry the old title and are rejected with 409 if the file has changed since. The status
+codes for `EditError` are set in `api.rs`. `Store` has two locks: `editing` serializes writes, `state` guards the
+loaded boards. Keep them separate, otherwise requests wait for the disk.
+
+**One thread.** The server uses tokio's `current_thread` runtime to save memory. Anything that blocks holds up
+every request, so writes go through `spawn_blocking`.
+
+**Auth.** `auth::require` wraps everything in `api::routes()`; only the paths in `auth::PUBLIC` are open. Add new
+API routes inside `routes()`, because routes added in `router()` are not protected. Static files are public.
+Sessions live in memory only.
+
+**Drawing.** `web/src/plot` draws curves with WebGPU and falls back to SVG if it is unavailable or the device is
+lost. `plot/mod.rs` alone decides which; `webgpu.rs` and `svg.rs` only share `geometry.rs`. Both must produce the
+same picture. Axes, legend and tooltip are HTML in `chart.rs`. The `Instance` struct in `webgpu.rs`, its `LAYOUT`
+and the inputs in `plot.wgsl` must match.
+
+**Colors** are slots, not values: `Color` maps to `--c0` to `--c8` in `web/static/style.css`, which defines them
+for light and dark. The variant order in `shared` is that slot number.
+
+**CSP.** `api.rs` sends a strict policy without inline scripts, so scripts stay separate files in `web/static`.
+`theme.js` is deliberately not a module: it must run before the first paint.
