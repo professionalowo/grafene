@@ -21,7 +21,7 @@ impl Axis {
     }
 }
 
-/// Kleinster und groesster Wert, gestapelt zaehlt die Summe
+/// Kleinster und groesster Wert, gestapelt zaehlt die Summe. Ganz ohne Werte beides 0
 fn bounds(series: &[Series], grid: Grid, stacked: bool) -> (f64, f64) {
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     for i in 0..grid.len {
@@ -36,7 +36,7 @@ fn bounds(series: &[Series], grid: Grid, stacked: bool) -> (f64, f64) {
             }
         }
     }
-    (lo, hi)
+    if lo > hi { (0.0, 0.0) } else { (lo, hi) }
 }
 
 pub fn date(time: i64) -> js_sys::Date {
@@ -129,6 +129,8 @@ mod tests {
         assert_eq!(limits(false), (1.0, 4.0));
         // Gestapelt immer ab 0, hoechste Summe ist 4
         assert_eq!(limits(true), (0.0, 4.0));
+        let empty = Axis::new(&panel(false, [[None; 2]; 2]), GRID);
+        assert!(empty.ticks.len() > 1 && empty.ticks.iter().all(|t| t.is_finite()));
     }
 
     #[test]
