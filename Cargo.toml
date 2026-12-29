@@ -13,6 +13,16 @@ grafene-shared = { path = "shared" }
 # rc: Arc<str> in den gemeinsamen Typen
 serde = { version = "1", features = ["derive", "rc"] }
 
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+# In Tests erlaubt, siehe clippy.toml
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
 [profile.release]
 lto = true
 codegen-units = 1
