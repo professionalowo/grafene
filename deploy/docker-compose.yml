@@ -1,7 +1,6 @@
-# Auf dem Server z. B. nach ~/www/grafene legen, daneben:
-#   config/grafene.toml       aus grafene.example.toml, chmod 600
-#   config/dashboards.toml    aus dashboards.toml
-# Das Image wird auf dem PC gebaut und per ssh uebertragen, siehe README
+# Copy to the server, for example to ~/www/grafene, with these files next to it:
+#   config/grafene.toml       from grafene.example.toml, chmod 600
+#   config/dashboards.toml    from dashboards.toml
 services:
   grafene:
     image: grafene
@@ -12,9 +11,8 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
-      # Den Ordner einbinden, nicht einzelne Dateien: Editoren ersetzen Dateien beim
-      # Speichern, das kaeme sonst nicht im Container an
-      # Schreibbar, weil die Oberflaeche Panelnamen in dashboards.toml speichert
+      # Mount the folder, not single files: editors replace a file when saving, and the
+      # container would keep seeing the old one. Writable, because the UI edits dashboards.toml
       - ./config:/config
     networks:
       - proxy

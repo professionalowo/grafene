@@ -1,10 +1,9 @@
 # syntax=docker/dockerfile:1
-# Gebaut wird immer auf der eigenen Architektur, nur das Ergebnis ist fuer --platform
 FROM --platform=$BUILDPLATFORM rust:1.101-alpine AS base
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 
-# Muss exakt zur wasm-bindgen-Version im Lockfile passen, wird deshalb dort ausgelesen
+# Must be exactly the wasm-bindgen version from the lockfile
 FROM base AS tools
 COPY Cargo.lock .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
@@ -33,14 +32,12 @@ COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target,id=grafene-server \
     target=$(cat /target) && \
-    # Fuer die fremde Architektur reicht der Linker von Rust, ohne eigenen Cross-Compiler
     if [ "$(rustc -vV | sed -n 's/host: //p')" != "$target" ]; then \
         export "CARGO_TARGET_$(echo "$target" | tr a-z- A-Z_)_LINKER=rust-lld"; \
     fi && \
     cargo build --locked --release -p grafene --target "$target" && \
     cp "target/$target/release/grafene" /grafene
 
-# Nur das statisch gelinkte Programm und die Webseite, keine Shell
 FROM scratch
 COPY --from=server /grafene /grafene
 COPY --from=web /www /www

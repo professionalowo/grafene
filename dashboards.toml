@@ -1,28 +1,28 @@
-# Die Dashboards von grafene. Aenderungen gelten sofort, ohne Neustart.
-# Neue Dashboards erscheinen nach dem Neuladen der Seite in der Navigation.
+# The dashboards of grafene. Changes apply immediately, without a restart.
+# New dashboards appear in the navigation after reloading the page.
 #
-# Panel-Felder:
-#   type       stat (Zahl), state (OK/AUS bei 1/0), gauge (Tacho), bars (Balken), chart (Verlauf)
-#   title      Ueberschrift, auch in der Oberflaeche per Rechtsklick aenderbar
-#   desc       Erklaerung hinter dem Info-Symbol (optional)
-#   query      PromQL. $rate = passendes Zeitfenster fuer rate(), $containers = Liste unten als Regex
-#   legend     Beschriftung, {{name}} setzt das Label "name" ein (optional)
-#   color      Farbe der Kurve bei chart und stat: blue, orange, teal, yellow, pink, green, violet,
-#              red, gray (optional). Liefert die Abfrage mehrere Kurven, wird sie ignoriert
-#   colors     Farben nach Beschriftung, wenn eine Abfrage mehrere Kurven liefert:
-#              colors = { "Pi-hole" = "red" }. Alle Farben sind auch in der Oberflaeche
-#              ueber das Kreis-Symbol am Panel aenderbar
-#   queries    statt query/legend/color, wenn mehrere Abfragen in ein Panel sollen
+# Panel fields:
+#   type       stat (number), state (up/down for 1/0), gauge, bars, chart (over time)
+#   title      heading, can also be changed in the UI with a right click
+#   desc       explanation behind the info icon (optional)
+#   query      PromQL. $rate = matching time window for rate(), $containers = the list below as a regex
+#   legend     series name, {{name}} inserts the label "name" (optional)
+#   color      color of the series for chart and stat: blue, orange, teal, yellow, pink, green, violet,
+#              red, gray (optional). Ignored if the query returns several series
+#   colors     colors by series name, if a query returns several series:
+#              colors = { "Pi-hole" = "red" }. All colors can also be changed in the UI
+#              with the circle icon on the panel
+#   queries    instead of query/legend/color, for several queries in one panel
 #   unit       short, percent, celsius, bytes, bytes_per_sec, bits_per_sec, seconds, hertz, per_sec
-#   decimals   feste Nachkommastellen (optional)
-#   min, max   Grenzen der Skala (optional)
-#   warn, critical               ab diesem Wert gelb bzw. rot (optional)
-#   warn_below, critical_below   unter diesem Wert gelb bzw. rot (optional)
-#   w, h       Breite (1-24) und Hoehe (1-40), sonst Standardgroesse je Typ
-#   stacked    Kurven stapeln
-#   by_container   feste Farbe je Container aus der Liste, alle anderen werden zu "Übrige" addiert
+#   decimals   fixed number of decimals (optional)
+#   min, max   limits of the scale (optional)
+#   warn, critical               yellow or red from this value on (optional)
+#   warn_below, critical_below   yellow or red below this value (optional)
+#   w, h       width (1-24) and height (1-40), otherwise the default size of the type
+#   stacked    stack the series
+#   by_container   fixed color for every container in the list, all others are added up as "Übrige"
 
-# Hoechstens 8, die Reihenfolge bestimmt die Farbe
+# At most 8, the order determines the color
 containers = ["jellyfin", "pihole", "dnsdist", "nginx", "prometheus", "grafana", "gatus", "grafene"]
 
 

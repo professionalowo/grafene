@@ -1,10 +1,10 @@
-# Kopieren nach grafene.toml und Passwort setzen
+# Copy to grafene.toml and set a password
 password = ""
 
-# Voreinstellungen:
+# Defaults:
 # listen = "0.0.0.0:3000"
 # prometheus = "http://prometheus:9090"
 # web_dir = "www"
 
-# Eigene Dashboards. Ohne Angabe gelten die eingebauten aus dem Repo (dashboards.toml)
+# Your own dashboards, the built-in ones apply if this is missing
 # dashboards = "/config/dashboards.toml"

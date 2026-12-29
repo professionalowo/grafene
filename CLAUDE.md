@@ -8,7 +8,6 @@ grafene is a small Prometheus dashboard, all in Rust: axum on the server, Leptos
 
 - Code files are English only: names, comments, doc comments, test names and log output.
   This covers Rust, WGSL, JavaScript, HTML, CSS, TOML, the Dockerfile and scripts.
-  Older code is still partly German; write new and changed code in English.
 - Exception: text shown to the user in the web interface stays German. This includes the messages of
   `EditError` and `PrometheusError` and the config errors from `boards`, which the browser displays.
 - Write a comment only when the code cannot be understood correctly without it. Never explain what the code
