@@ -47,6 +47,7 @@ pub struct Panel {
     pub desc: String,
     query: Option<String>,
     legend: Option<String>,
+    color: Option<Color>,
     /// Nach dem Laden immer gefuellt, auch wenn in der Datei nur `query` steht
     #[serde(default)]
     pub queries: Vec<Query>,
@@ -73,6 +74,22 @@ pub struct Query {
     pub query: String,
     #[serde(default)]
     pub legend: String,
+    pub color: Option<Color>,
+}
+
+/// Farbplaetze der Oberflaeche, die Werte fuer Hell und Dunkel stehen in style.css
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Color {
+    Gray,
+    Blue,
+    Orange,
+    Teal,
+    Yellow,
+    Pink,
+    Green,
+    Violet,
+    Red,
 }
 
 impl Panel {
@@ -116,15 +133,23 @@ impl Panel {
                 self.queries.push(Query {
                     query,
                     legend: self.legend.take().unwrap_or_default(),
+                    color: self.color.take(),
                 });
             }
-            (None, false) if self.legend.is_none() => {}
-            (None, false) => return Err("legend gehoert bei queries in die einzelnen Eintraege"),
+            (None, false) if self.legend.is_none() && self.color.is_none() => {}
+            (None, false) => {
+                return Err("legend und color gehoeren bei queries in die einzelnen Eintraege");
+            }
             (Some(_), false) => return Err("entweder query oder queries angeben, nicht beides"),
             (None, true) => return Err("query fehlt"),
         }
         for q in &mut self.queries {
             q.query = q.query.replace("$containers", containers);
+        }
+        if self.queries.iter().any(|q| q.color.is_some())
+            && (self.by_container || !matches!(self.kind, Kind::Chart | Kind::Stat))
+        {
+            return Err("color geht nur bei chart und stat, und nicht mit by_container");
         }
         let above = self.warn.is_some() || self.critical.is_some();
         let below = self.warn_below.is_some() || self.critical_below.is_some();
@@ -280,6 +305,11 @@ mod tests {
             ("query = 'x'\nwarn = 5\ncritical = 3", "strenger"),
             ("query = 'x'\nwarn = 5\nwarn_below = 3", "nicht mischen"),
             ("query = 'x'\nw = 25", "1-24"),
+            ("query = 'x'\ncolor = 'lila'", "lila"),
+            (
+                "query = 'x'\ncolor = 'red'\nby_container = true",
+                "color geht nur",
+            ),
             ("query = 'x'\nfarbe = 'rot'", "farbe"),
             ("query = 'x'\nunit = 'liter'", "liter"),
         ] {

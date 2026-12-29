@@ -1,5 +1,5 @@
 //! Fragt Prometheus ab und fuellt die Dashboards mit Werten.
-use crate::boards;
+use crate::boards::{self, Color};
 use futures_util::future::{join_all, try_join, try_join_all};
 use grafene_shared::{Board, Data, Grid, Kind, Panel, Row, Series};
 use serde::Deserialize;
@@ -209,6 +209,9 @@ impl Prometheus {
                 })
                 .collect();
             series.sort_by(|a, b| a.name.cmp(&b.name));
+            // Mehrere Kurven in derselben Farbe waeren nicht zu unterscheiden
+            let color = q.color.filter(|_| series.len() == 1);
+            let series: Vec<_> = series.into_iter().map(|s| (s, color)).collect();
             Ok::<_, String>((current.collect::<Vec<_>>(), series))
         }))
         .await?;
@@ -222,17 +225,32 @@ impl Prometheus {
             current.sort_by(|a: &(String, f64), b| a.0.cmp(&b.0));
         }
         if def.by_container {
-            series = fold_containers(series, containers, grid.len);
+            let all = series.into_iter().map(|(s, _)| s).collect();
+            series = fold_containers(all, containers, grid.len)
+                .into_iter()
+                .map(|s| (s, None))
+                .collect();
         } else {
-            for (i, s) in series.iter_mut().enumerate() {
-                s.color = if i < 8 { i as u8 + 1 } else { 0 };
-            }
+            assign_colors(&mut series);
         }
+        let series = series.into_iter().map(|(s, _)| s).collect();
         Ok(Data {
             now: current,
             series,
             error: None,
         })
+    }
+}
+
+/// Gewuenschte Farben setzen, der Rest bekommt der Reihe nach die noch freien
+fn assign_colors(series: &mut [(Series, Option<Color>)]) {
+    let taken: Vec<u8> = series
+        .iter()
+        .filter_map(|(_, c)| c.map(|c| c as u8))
+        .collect();
+    let mut free = (1..=8).filter(|slot| !taken.contains(slot));
+    for (s, color) in series {
+        s.color = color.map_or_else(|| free.next().unwrap_or(0), |c| c as u8);
     }
 }
 
@@ -288,6 +306,18 @@ mod tests {
             assert!(end <= now && now - end < g.step);
             assert!(g.len as i64 <= MAX_POINTS + 1 && g.len > 50);
         }
+    }
+
+    #[test]
+    fn farben() {
+        let mut series: Vec<_> = [None, Some(Color::Blue), None, Some(Color::Gray)]
+            .map(|c| (Series::default(), c))
+            .into();
+        assign_colors(&mut series);
+        assert_eq!(
+            series.iter().map(|(s, _)| s.color).collect::<Vec<_>>(),
+            [2, 1, 3, 0]
+        );
     }
 
     #[test]

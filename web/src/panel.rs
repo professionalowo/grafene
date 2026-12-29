@@ -82,13 +82,7 @@ pub fn PanelView(board: RwSignal<Option<Board>>, row: usize, index: usize) -> im
 
 fn stat(p: Panel) -> impl IntoView {
     let value = p.data.now[0].1;
-    let points = p
-        .data
-        .series
-        .into_iter()
-        .next()
-        .map(|s| s.points)
-        .unwrap_or_default();
+    let trend = p.data.series.into_iter().next();
     let steps = Panel {
         steps: p.steps,
         ..Default::default()
@@ -96,7 +90,7 @@ fn stat(p: Panel) -> impl IntoView {
     view! {
         <div class="value">{format(value, p.unit, p.decimals)}</div>
         {badge(steps.level(value))}
-        <Sparkline points />
+        {trend.map(|series| view! { <Sparkline series /> })}
     }
 }
 

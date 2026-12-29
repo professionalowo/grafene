@@ -273,7 +273,8 @@ pub fn Chart(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl I
 }
 
 #[component]
-pub fn Sparkline(points: Vec<Option<f64>>) -> impl IntoView {
+pub fn Sparkline(series: Series) -> impl IntoView {
+    let Series { color, points, .. } = series;
     let values = || points.iter().copied().flatten();
     let (lo, hi) = (
         values().fold(f64::INFINITY, f64::min),
@@ -299,7 +300,7 @@ pub fn Sparkline(points: Vec<Option<f64>>) -> impl IntoView {
         .collect();
     view! {
         <svg class="spark" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-            <path d=d fill="none" stroke="var(--c1)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+            <path d=d fill="none" stroke=format!("var(--c{color})") stroke-width="1.5" vector-effect="non-scaling-stroke" />
         </svg>
     }
 }
