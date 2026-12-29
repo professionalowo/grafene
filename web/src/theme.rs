@@ -1,5 +1,5 @@
 //! Helle und dunkle Darstellung.
-use crate::save_setting;
+use crate::settings;
 use leptos::prelude::*;
 use wasm_bindgen::{JsCast, prelude::Closure};
 
@@ -53,7 +53,7 @@ pub fn ThemeSwitch() -> impl IntoView {
         if let Some(root) = document().document_element() {
             let _ = root.set_attribute(THEME, name);
         }
-        save_setting("theme", name);
+        settings::save("theme", name);
         dark.set(new);
     };
     view! {
