@@ -42,12 +42,13 @@ pub fn hit(
     Size { width, height }: Size,
 ) -> Option<usize> {
     const REACH: f32 = 8.0;
+    // Quadriert, zum Vergleichen braucht es keine Wurzel
     let distance = |a: &Point, z: &Point| {
         let (ax, ay) = (a.x * width - x, a.y * height - y);
         let (dx, dy) = ((z.x - a.x) * width, (z.y - a.y) * height);
         let along = -(ax * dx + ay * dy) / (dx * dx + dy * dy).max(1e-6);
         let along = along.clamp(0.0, 1.0);
-        (ax + dx * along).hypot(ay + dy * along)
+        (ax + dx * along).powi(2) + (ay + dy * along).powi(2)
     };
     let inside = |a: &Point, z: &Point| {
         let share = (x / width - a.x) / (z.x - a.x);
@@ -59,13 +60,16 @@ pub fn hit(
     top_down()
         .filter_map(|(i, curve)| {
             let segments = curve.runs.iter().flat_map(|run| {
-                let single = run.first().filter(|_| run.len() == 1).map(|p| (p, p));
-                single.into_iter().chain(run.iter().zip(&run[1..]))
+                // Ein einzelner Punkt ist sein eigenes Linienstueck
+                run.windows(run.len().clamp(1, 2))
             });
             let nearest = segments
+                .map(|pair| (&pair[0], &pair[pair.len() - 1]))
+                // Weiter links oder rechts liegende Stuecke koennen nicht nah genug sein
+                .filter(|(a, z)| a.x * width - REACH <= x && x <= z.x * width + REACH)
                 .map(|(a, z)| distance(a, z))
                 .min_by(f32::total_cmp)?;
-            (nearest <= REACH).then_some((i, nearest))
+            (nearest <= REACH * REACH).then_some((i, nearest))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
@@ -193,7 +197,7 @@ impl Gpu {
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => return,
         };
-        let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let bytes: &[u8] = bytemuck::cast_slice(data);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             // Puffer der Groesse 0 sind nicht erlaubt
@@ -201,7 +205,7 @@ impl Gpu {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        self.queue.write_buffer(&buffer, 0, &bytes);
+        self.queue.write_buffer(&buffer, 0, bytes);
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
@@ -239,7 +243,10 @@ fn instances(
     let pad = PAD * scale;
     let x = |v: f32| pad + v * (width - 2.0 * pad);
     let y = |v: f32| pad + v * (height - 2.0 * pad);
-    let mut out = vec![];
+    // Je Punkt hoechstens ein Stueck Linie und ein Stueck Flaeche
+    let points = |c: &Curve| c.runs.iter().map(Vec::len).sum::<usize>();
+    let pieces = |c: &Curve| points(c) * if c.fill > 0.0 { 2 } else { 1 };
+    let mut out = Vec::with_capacity(curves.iter().map(pieces).sum::<usize>() * FLOATS);
     for curve in curves {
         let [r, g, b] = color(curve.color);
         let mut push = |a: Point, z: Point, alpha: f32, radius: f32| {

@@ -7,6 +7,7 @@ rust-version.workspace = true
 [dependencies]
 grafene-shared.workspace = true
 serde.workspace = true
+bytemuck = "1"
 console_error_panic_hook = "0.1"
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }
 js-sys = "0.3"
