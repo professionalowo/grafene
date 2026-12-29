@@ -280,6 +280,11 @@ impl Gpu {
     }
 }
 
+/// Anteil von 0 bis 1 als Stelle auf einer Kante, mit `pad` Abstand an beiden Enden
+const fn inset(share: f32, length: f32, pad: f32) -> f32 {
+    mix(pad, length - pad, share)
+}
+
 /// Alle Stuecke in Zeichenreihenfolge, je Kurve erst die Flaeche, dann die Linie
 fn instances(
     curves: &[Curve],
@@ -289,8 +294,8 @@ fn instances(
     color: impl Fn(Color) -> [f32; 3],
 ) -> Box<[Instance]> {
     let pad = PAD * scale;
-    let x = |v: f32| pad + v * (width - 2.0 * pad);
-    let y = |v: f32| pad + v * (height - 2.0 * pad);
+    let x = |share| inset(share, width, pad);
+    let y = |share| inset(share, height, pad);
     // Genau passend, damit am Ende nichts umkopiert wird
     let count = |c: &Curve| c.pairs().count() * if c.fill > 0.0 { 2 } else { 1 };
     let mut out = Vec::with_capacity(curves.iter().map(count).sum());
