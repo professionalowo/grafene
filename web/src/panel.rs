@@ -1,10 +1,11 @@
 use crate::{
-    chart::{Chart, Sparkline, Table},
+    chart::{Chart, Table, sparkline},
     colors::ColorMenu,
     title::{MenuAt, Page, Title, hint, open_menu},
 };
 use grafene_shared::{Kind, Level, Panel, Reading, Target, format::format};
 use leptos::{ev, html, prelude::*};
+use std::sync::Arc;
 use wasm_bindgen::JsCast;
 
 const fn class(level: Option<Level>) -> &'static str {
@@ -43,7 +44,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
                 .as_mut()
                 .and_then(|b| b.rows.get_mut(row)?.panels.get_mut(index))
             {
-                p.title = new;
+                Arc::make_mut(p).title = new;
             }
         });
     });
@@ -84,7 +85,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
                 </Title>
                 {matches!(head.kind, Kind::Chart | Kind::Stat).then(|| view! { <ColorMenu page row index panel /> })}
                 {(!head.desc.is_empty()).then(|| view! {
-                    <span class="info" tabindex="0">"ⓘ"<span role="note">{head.desc}</span></span>
+                    <span class="info" tabindex="0">"ⓘ"<span role="note">{head.desc.clone()}</span></span>
                 })}
                 {is_chart.then(|| view! {
                     <button class="toggle" on:click=move |_| table.update(|t| *t = !*t)>
@@ -99,17 +100,17 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
                 } else {
                     p.data.now.is_empty()
                 };
-                if let Some(error) = p.data.error {
+                if let Some(error) = p.data.error.clone() {
                     return view! { <div class="empty" role="alert">"Fehler: " {error}</div> }.into_any();
                 }
                 if empty {
                     return view! { <div class="empty">"Keine Daten"</div> }.into_any();
                 }
                 match p.kind {
-                    Kind::Stat => stat(p).into_any(),
-                    Kind::State => state(p).into_any(),
-                    Kind::Gauge => gauge(p).into_any(),
-                    Kind::Bars => bars(p).into_any(),
+                    Kind::Stat => stat(&p).into_any(),
+                    Kind::State => state(&p).into_any(),
+                    Kind::Gauge => gauge(&p).into_any(),
+                    Kind::Bars => bars(&p).into_any(),
                     Kind::Chart if table.get() => view! { <Table panel=p grid=grid.get() /> }.into_any(),
                     Kind::Chart => view! { <Chart panel=p grid=grid.get() hover only /> }.into_any(),
                 }
@@ -118,21 +119,16 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     }
 }
 
-fn stat(p: Panel) -> impl IntoView {
+fn stat(p: &Panel) -> impl IntoView + use<> {
     let value = p.data.now[0].value;
-    let trend = p.data.series.into_iter().next();
-    let steps = Panel {
-        steps: p.steps,
-        ..Default::default()
-    };
     view! {
         <div class="value">{format(value, p.unit, p.decimals)}</div>
-        {badge(steps.level(value))}
-        {trend.map(|series| view! { <Sparkline series /> })}
+        {badge(p.level(value))}
+        {p.data.series.first().map(sparkline)}
     }
 }
 
-fn state(p: Panel) -> impl IntoView {
+fn state(p: &Panel) -> impl IntoView + use<> {
     let look = |value: f64| {
         if value == 1.0 {
             ("Good", "✓", "OK")
@@ -149,14 +145,14 @@ fn state(p: Panel) -> impl IntoView {
         }
         .into_any();
     }
-    let items = p.data.now.into_iter().map(|Reading { name, value }| {
-        let (class, icon, text) = look(value);
-        view! { <span class=format!("level {class}")><i aria-hidden="true">{icon}</i>{name}<b>{text}</b></span> }
+    let items = p.data.now.iter().map(|Reading { name, value }| {
+        let (class, icon, text) = look(*value);
+        view! { <span class=format!("level {class}")><i aria-hidden="true">{icon}</i>{name.clone()}<b>{text}</b></span> }
     });
     view! { <div class="states">{items.collect_view()}</div> }.into_any()
 }
 
-fn gauge(p: Panel) -> impl IntoView {
+fn gauge(p: &Panel) -> impl IntoView + use<> {
     let value = p.data.now[0].value;
     let level = p.level(value);
     let (min, max) = (p.min.unwrap_or(0.0), p.max.unwrap_or(100.0));
@@ -175,7 +171,7 @@ fn gauge(p: Panel) -> impl IntoView {
     }
 }
 
-fn bars(p: Panel) -> impl IntoView {
+fn bars(p: &Panel) -> impl IntoView + use<> {
     let top = p.data.now.iter().map(|r| r.value).fold(0.0, f64::max);
     let max = p.max.unwrap_or(top);
     let rows: Vec<_> = p.data.now.iter().map(|Reading { name, value }| {

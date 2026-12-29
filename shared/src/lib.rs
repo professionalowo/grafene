@@ -148,7 +148,8 @@ impl Grid {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub title: Arc<str>,
-    pub panels: Box<[Panel]>,
+    /// Arc: Im Browser zeigen mehrere Teile der Seite dasselbe Panel, ohne die Messwerte zu kopieren
+    pub panels: Box<[Arc<Panel>]>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

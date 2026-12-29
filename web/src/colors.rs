@@ -2,9 +2,10 @@
 use crate::title::Page;
 use grafene_shared::{Color, Panel, Recolor};
 use leptos::{prelude::*, task::spawn_local};
+use std::sync::Arc;
 
 #[component]
-pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Panel>) -> impl IntoView {
+pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) -> impl IntoView {
     let editable = page.editable();
     let open = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);

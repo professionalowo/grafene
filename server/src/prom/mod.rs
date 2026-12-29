@@ -14,7 +14,10 @@ use futures_util::future::{join_all, try_join, try_join_all};
 use grafene_shared::{Board, Data, Grid, Kind, Panel, Reading, Row, Series};
 use grid::{grid, rate_window};
 use series::{assign_colors, fix_colors, fold_containers};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 /// Worauf sich alle Abfragen eines Dashboards beziehen
 #[derive(Clone, Copy)]
@@ -49,7 +52,7 @@ impl Prometheus {
         let panels = join_all(def.panels.iter().map(|panel| self.panel(panel, scope))).await;
         Row {
             title: def.title.clone(),
-            panels: panels.into(),
+            panels: panels.into_iter().map(Arc::new).collect(),
         }
     }
 

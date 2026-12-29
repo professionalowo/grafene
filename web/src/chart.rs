@@ -5,6 +5,7 @@ use crate::{
 };
 use grafene_shared::{Color, Grid, Panel, Series, Size, format::format};
 use leptos::{ev, prelude::*};
+use std::sync::Arc;
 use wasm_bindgen::JsCast;
 
 /// So lange Luecken werden noch verbunden
@@ -32,7 +33,7 @@ fn x(i: usize, len: usize) -> f32 {
     i as f32 / (len.max(2) - 1) as f32
 }
 
-fn curves(series: &[Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) -> Box<[Curve]> {
+fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) -> Box<[Curve]> {
     let any = |i: &usize| series.iter().any(|s| s.value(*i).is_some());
     let shared = stacked.then(|| runs((0..grid.len).filter(any), grid.step));
     let mut base = vec![0.0; grid.len];
@@ -115,12 +116,10 @@ struct Entry<'a> {
 }
 
 /// Alle Werte an Punkt `i`, der groesste zuerst
-fn entries(series: &[Series], i: usize) -> Vec<Entry<'_>> {
-    let entry = |series| {
-        Some(Entry {
-            value: Series::value(series, i)?,
-            series,
-        })
+fn entries<'a>(series: &[&'a Series], i: usize) -> Vec<Entry<'a>> {
+    let entry = |series: &&'a Series| {
+        let value = series.value(i)?;
+        Some(Entry { value, series })
     };
     let mut entries: Vec<_> = series.iter().filter_map(entry).collect();
     entries.sort_by(|a, b| b.value.total_cmp(&a.value));
@@ -153,10 +152,34 @@ impl Pointer {
     }
 }
 
+/// Die gezeigten Kurven eines Panels, ohne sie zu kopieren
+struct Shown {
+    panel: Arc<Panel>,
+    /// Plaetze in `panel.data.series`
+    places: Box<[usize]>,
+}
+
+impl Shown {
+    /// Leere `names` zeigen alle
+    fn new(panel: Arc<Panel>, names: &[String]) -> Self {
+        let all = panel.data.series.iter().enumerate();
+        let places = all
+            .filter(|(_, s)| names.is_empty() || names.contains(&s.name))
+            .map(|(place, _)| place)
+            .collect();
+        Self { panel, places }
+    }
+
+    fn series(&self) -> Box<[&Series]> {
+        let series = |place: &usize| &self.panel.data.series[*place];
+        self.places.iter().map(series).collect()
+    }
+}
+
 /// Diagramm mit Legende. `only` sind die Namen der gezeigten Kurven, leer zeigt alle
 #[component]
 pub fn Chart(
-    panel: Panel,
+    panel: Arc<Panel>,
     grid: Grid,
     hover: RwSignal<Option<usize>>,
     only: RwSignal<Vec<String>>,
@@ -204,13 +227,8 @@ pub fn Chart(
         view! { <div class="legend">{items.collect_view()}</div> }
     });
     let lines = move || {
-        let mut panel = panel.clone();
-        shown.with(|shown| {
-            if !shown.is_empty() {
-                panel.data.series.retain(|s| shown.contains(&s.name));
-            }
-        });
-        view! { <Lines panel grid hover choose /> }
+        let lines = shown.with(|names| Shown::new(panel.clone(), names));
+        view! { <Lines lines grid hover choose /> }
     };
     view! {
         {lines}
@@ -220,18 +238,25 @@ pub fn Chart(
 
 #[component]
 fn Lines(
-    panel: Panel,
+    lines: Shown,
     grid: Grid,
     hover: RwSignal<Option<usize>>,
     choose: Option<Callback<(String, bool)>>,
 ) -> impl IntoView {
-    let axis = Axis::new(&panel, grid);
-    let unit = panel.unit;
-    let series = panel.data.series;
+    let Panel {
+        title,
+        unit,
+        stacked,
+        ..
+    } = &*lines.panel;
+    let (unit, stacked) = (*unit, *stacked);
+    let label = format!("{title}, Pfeiltasten zeigen einzelne Werte");
+    let series = lines.series();
+    let axis = Axis::new(&lines.panel, &series, grid);
     let last = grid.len.saturating_sub(1);
     // Gezeichnet wird von oben nach unten: Liegt eine Kurve mit Wert 0 genau auf der
     // darunter, muss die untere sichtbar bleiben
-    let mut curves = curves(&series, grid, panel.stacked, |v| 1.0 - axis.share(v));
+    let mut curves = curves(&series, grid, stacked, |v| 1.0 - axis.share(v));
     curves.reverse();
     let curves = StoredValue::new(curves);
     let names: Vec<_> = series.iter().rev().map(|s| s.name.clone()).collect();
@@ -293,7 +318,7 @@ fn Lines(
     let tip = move || {
         let i = hover.get().filter(|i| *i <= last)?;
         let left = i as f64 / last.max(1) as f64 * 100.0;
-        let rows = entries(&series, i);
+        let rows = entries(&lines.series(), i);
         let empty = rows.is_empty().then_some("keine Daten");
         let rows = rows
             .into_iter()
@@ -332,7 +357,7 @@ fn Lines(
                 {labels.iter().map(|(p, text)| view! { <span style=format!("bottom: {p:.2}%")>{text.clone()}</span> }).collect_view()}
             </div>
             <div class="plot" class:pick=move || near.with(Option::is_some) on:click=pick tabindex="0" role="img"
-                aria-label=format!("{}, Pfeiltasten zeigen einzelne Werte", panel.title)
+                aria-label=label
                 on:pointermove=point on:pointerdown=point
                 on:pointerleave=move |e| { near.set(None); if !is_touch(&e) { hover.set(None) } }
                 on:pointercancel=move |_| hover.set(None) on:blur=move |_| hover.set(None) on:keydown=key>
@@ -347,8 +372,8 @@ fn Lines(
     }
 }
 
-#[component]
-pub fn Sparkline(series: Series) -> impl IntoView {
+/// Kleiner Verlauf ohne Achsen
+pub fn sparkline(series: &Series) -> impl IntoView + use<> {
     let len = series.points.len();
     let values = || (0..len).filter_map(|i| series.value(i));
     let (lo, hi) = (
@@ -380,8 +405,8 @@ pub fn Sparkline(series: Series) -> impl IntoView {
 
 /// Dieselben Werte als Tabelle, neueste zuerst
 #[component]
-pub fn Table(panel: Panel, grid: Grid) -> impl IntoView {
-    let series = panel.data.series;
+pub fn Table(panel: Arc<Panel>, grid: Grid) -> impl IntoView {
+    let series = &panel.data.series;
     let head = series
         .iter()
         .map(|s| view! { <th scope="col">{s.name.clone()}</th> })
@@ -448,12 +473,12 @@ mod tests {
             series([Some(1.0), Some(2.0), Some(3.0)]),
             series([None, Some(5.0), None]),
         ];
-        let out = curves(&all, GRID, false, |v| v);
+        let out = curves(&all.each_ref(), GRID, false, |v| v);
         assert_eq!(heights(&out[0]), [[(1.0, 1.0), (2.0, 1.0), (3.0, 1.0)]]);
         assert_eq!(heights(&out[1]), [[(5.0, 1.0)]]);
         // Nur eine Kurve allein bekommt eine Flaeche
         assert_eq!(out[0].fill, 0.0);
-        assert!(curves(&all[..1], GRID, false, |v| v)[0].fill > 0.0);
+        assert!(curves(&[&all[0]], GRID, false, |v| v)[0].fill > 0.0);
     }
 
     #[test]
@@ -462,7 +487,7 @@ mod tests {
             series([Some(1.0), Some(2.0), None]),
             series([Some(10.0), None, None]),
         ];
-        let out = curves(&all, GRID, true, |v| v);
+        let out = curves(&all.each_ref(), GRID, true, |v| v);
         assert_eq!(heights(&out[0]), [[(1.0, 0.0), (2.0, 0.0)]]);
         // Steht auf der ersten. Ein fehlender Wert zaehlt als 0, solange eine andere einen hat
         assert_eq!(heights(&out[1]), [[(11.0, 1.0), (2.0, 2.0)]]);
@@ -485,9 +510,33 @@ mod tests {
     }
 
     #[test]
+    fn gezeigte_kurven() {
+        let named = |name: &str| Series {
+            name: name.to_owned(),
+            ..Series::default()
+        };
+        let mut panel = Panel::default();
+        panel.data.series = vec![named("a"), named("b"), named("c")];
+        let panel = Arc::new(panel);
+        let shown = |names: &[&str]| {
+            let names: Vec<_> = names.iter().map(|n| (*n).to_owned()).collect();
+            let shown = Shown::new(panel.clone(), &names);
+            let names: Vec<_> = shown.series().iter().map(|s| s.name.clone()).collect();
+            names.join(" ")
+        };
+        assert_eq!(shown(&[]), "a b c");
+        assert_eq!(shown(&["c", "a"]), "a c");
+    }
+
+    #[test]
     fn wertefeld() {
         let all = [series([Some(1.0)]), series([None]), series([Some(3.0)])];
-        let values = |i| entries(&all, i).iter().map(|e| e.value).collect::<Vec<_>>();
+        let values = |i| {
+            entries(&all.each_ref(), i)
+                .iter()
+                .map(|e| e.value)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(values(0), [3.0, 1.0]);
         assert!(values(1).is_empty());
     }

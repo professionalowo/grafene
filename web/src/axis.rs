@@ -7,8 +7,8 @@ pub struct Axis {
 }
 
 impl Axis {
-    pub fn new(panel: &Panel, grid: Grid) -> Self {
-        let bounds = bounds(&panel.data.series, grid, panel.stacked);
+    pub fn new(panel: &Panel, series: &[&Series], grid: Grid) -> Self {
+        let bounds = bounds(series, grid, panel.stacked);
         Self {
             ticks: ticks(bounds, panel.min, panel.max, panel.unit),
         }
@@ -22,7 +22,7 @@ impl Axis {
 }
 
 /// Kleinster und groesster Wert, gestapelt zaehlt die Summe. Ganz ohne Werte beides 0
-fn bounds(series: &[Series], grid: Grid, stacked: bool) -> (f64, f64) {
+fn bounds(series: &[&Series], grid: Grid, stacked: bool) -> (f64, f64) {
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     for i in 0..grid.len {
         let values = series.iter().filter_map(|s| s.value(i));
@@ -122,20 +122,29 @@ mod tests {
         }
     }
 
+    fn all(panel: &Panel) -> Vec<&Series> {
+        panel.data.series.iter().collect()
+    }
+
     #[test]
     fn wertebereich() {
         let points = [[Some(1.0), Some(4.0)], [Some(2.0), None]];
-        let limits = |stacked| bounds(&panel(stacked, points).data.series, GRID, stacked);
+        let limits = |stacked| {
+            let panel = panel(stacked, points);
+            bounds(&all(&panel), GRID, stacked)
+        };
         assert_eq!(limits(false), (1.0, 4.0));
         // Gestapelt immer ab 0, hoechste Summe ist 4
         assert_eq!(limits(true), (0.0, 4.0));
-        let empty = Axis::new(&panel(false, [[None; 2]; 2]), GRID);
+        let empty = panel(false, [[None; 2]; 2]);
+        let empty = Axis::new(&empty, &all(&empty), GRID);
         assert!(empty.ticks.len() > 1 && empty.ticks.iter().all(|t| t.is_finite()));
     }
 
     #[test]
     fn hoehe() {
-        let axis = Axis::new(&panel(true, [[Some(60.0), None], [Some(40.0), None]]), GRID);
+        let panel = panel(true, [[Some(60.0), None], [Some(40.0), None]]);
+        let axis = Axis::new(&panel, &all(&panel), GRID);
         assert_eq!(*axis.ticks, [0.0, 25.0, 50.0, 75.0, 100.0]);
         assert_eq!([0.0, 50.0, 100.0].map(|v| axis.share(v)), [0.0, 0.5, 1.0]);
     }
