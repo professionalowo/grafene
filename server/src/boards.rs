@@ -134,8 +134,13 @@ impl Panel {
     }
 
     pub fn steps(&self) -> Box<[Step]> {
-        let mut steps = vec![];
-        if self.warn_below.is_some() || self.critical_below.is_some() {
+        let below = self.warn_below.is_some() || self.critical_below.is_some();
+        if !below && self.warn.is_none() && self.critical.is_none() {
+            return Box::default();
+        }
+        // Mehr als drei Stufen gibt es nicht
+        let mut steps = Vec::with_capacity(3);
+        if below {
             // Von unten nach oben: rot, gelb, gruen
             let mut from = f64::MIN;
             for (limit, level) in [
@@ -148,7 +153,7 @@ impl Panel {
                 }
             }
             steps.push(Step::new(from, Level::Good));
-        } else if self.warn.is_some() || self.critical.is_some() {
+        } else {
             steps.push(Step::new(f64::MIN, Level::Good));
             steps.extend(self.warn.map(|v| Step::new(v, Level::Warn)));
             steps.extend(self.critical.map(|v| Step::new(v, Level::Critical)));
