@@ -11,7 +11,26 @@ use std::time::Duration;
 use title::{Page, Title, open_menu};
 use wasm_bindgen::{JsCast, prelude::Closure};
 
-const REFRESH: Duration = Duration::from_secs(60);
+/// Abstaende der Aktualisierung in Sekunden, 0 = nur von Hand
+const INTERVALS: [(u64, &str); 6] = [
+    (0, "Nicht aktualisieren"),
+    (10, "Alle 10 Sekunden"),
+    (30, "Alle 30 Sekunden"),
+    (60, "Jede Minute"),
+    (300, "Alle 5 Minuten"),
+    (900, "Alle 15 Minuten"),
+];
+const DEFAULT_INTERVAL: u64 = 60;
+
+/// Einstellungen dieses Browsers. Ohne Speicher (etwa blockiert) gelten sie bis zum Neuladen
+fn load_setting(key: &str) -> Option<String> {
+    window().local_storage().ok()??.get_item(key).ok()?
+}
+fn save_setting(key: &str, value: &str) {
+    if let Ok(Some(storage)) = window().local_storage() {
+        let _ = storage.set_item(key, value);
+    }
+}
 
 fn main() {
     console_error_panic_hook::set_once();
@@ -221,26 +240,45 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
         selected.set(current());
         window().scroll_to_with_x_and_y(0.0, 0.0);
     });
-    let timer = set_interval_with_handle(
-        move || {
-            if !document().hidden() {
-                refresh.run(());
+    let saved = load_setting("refresh").and_then(|s| s.parse().ok());
+    let saved = saved.filter(|s| INTERVALS.iter().any(|(seconds, _)| seconds == s));
+    let interval = RwSignal::new(saved.unwrap_or(DEFAULT_INTERVAL));
+    Effect::new(move || {
+        let seconds = interval.get();
+        if seconds == 0 {
+            return;
+        }
+        let timer = set_interval_with_handle(
+            move || {
+                if !document().hidden() {
+                    refresh.run(());
+                }
+            },
+            Duration::from_secs(seconds),
+        );
+        // Laeuft auch vor jedem Neustart mit anderem Abstand
+        on_cleanup(move || {
+            if let Ok(timer) = timer {
+                timer.clear();
             }
-        },
-        REFRESH,
-    );
-    // Zurueck im Tab: sofort aktuelle Werte statt bis zu einer Minute alte
+        });
+    });
+    let choose_interval = move |e| {
+        let value = event_target_value(&e);
+        if let Ok(seconds) = value.parse() {
+            save_setting("refresh", &value);
+            interval.set(seconds);
+        }
+    };
+    // Zurueck im Tab: sofort aktuelle Werte statt der alten
     let on_visible = window_event_listener(ev::visibilitychange, move |_| {
-        if !document().hidden() {
+        if !document().hidden() && interval.get_untracked() != 0 {
             refresh.run(());
         }
     });
     on_cleanup(move || {
         on_hash.remove();
         on_visible.remove();
-        if let Ok(timer) = timer {
-            timer.clear();
-        }
     });
 
     let logout = move |_| {
@@ -295,6 +333,11 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                 on:change=move |e| if let Ok(seconds) = event_target_value(&e).parse() { range.set(seconds) }>
                 {RANGES.map(|(seconds, label)| view! {
                     <option value=seconds.to_string() selected=seconds == DEFAULT_RANGE>{label}</option>
+                }).collect_view()}
+            </select>
+            <select aria-label="Aktualisierung" on:change=choose_interval>
+                {INTERVALS.map(|(seconds, label)| view! {
+                    <option value=seconds.to_string() selected=seconds == interval.get_untracked()>{label}</option>
                 }).collect_view()}
             </select>
             <ThemeSwitch />
@@ -358,10 +401,7 @@ fn ThemeSwitch() -> impl IntoView {
         if let Some(root) = document().document_element() {
             let _ = root.set_attribute(THEME, name);
         }
-        // Ohne Speicher (etwa blockiert) gilt die Wahl bis zum Neuladen
-        if let Ok(Some(storage)) = window().local_storage() {
-            let _ = storage.set_item("theme", name);
-        }
+        save_setting("theme", name);
         dark.set(new);
     };
     view! {
