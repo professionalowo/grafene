@@ -1,7 +1,8 @@
 //! Die Verbindung zu Prometheus: Abfragen schicken, bei Bedarf wiederholen, Antworten lesen.
 use super::{
     error::PrometheusError,
-    response::{Response, Sample, points},
+    points::points,
+    response::{Response, Sample},
 };
 use grafene_shared::{Grid, Reading, Series};
 use std::{sync::Arc, time::Duration};

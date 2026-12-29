@@ -2,6 +2,7 @@
 mod client;
 mod error;
 mod grid;
+mod points;
 mod response;
 mod series;
 

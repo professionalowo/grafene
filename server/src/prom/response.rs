@@ -1,5 +1,4 @@
 //! Die Antworten von Prometheus als Rust-Typen.
-use grafene_shared::Grid;
 use serde::{Deserialize, Deserializer, de::Visitor};
 use serde_json::value::RawValue;
 use std::{
@@ -36,7 +35,7 @@ pub(super) struct Sample<'a> {
 /// Kommt als Liste mit zwei Eintraegen, serde fuellt die Felder der Reihe nach
 #[derive(Deserialize)]
 pub(super) struct Measurement {
-    time: f64,
+    pub(super) time: f64,
     pub(super) value: Value,
 }
 
@@ -93,25 +92,6 @@ impl Labels<'_> {
     }
 }
 
-/// Legt die Messwerte auf die gemeinsame Zeitachse, Luecken bleiben None
-pub(super) fn points(
-    values: Option<&RawValue>,
-    grid: Grid,
-) -> serde_json::Result<Box<[Option<f64>]>> {
-    let mut points = vec![None; grid.len].into_boxed_slice();
-    let values: Box<[Measurement]> = match values {
-        Some(json) => serde_json::from_str(json.get())?,
-        None => Box::default(),
-    };
-    for Measurement { time, value } in values {
-        let index = (time as i64 - grid.start) / grid.step;
-        if let Some(point) = usize::try_from(index).ok().and_then(|i| points.get_mut(i)) {
-            *point = value.0;
-        }
-    }
-    Ok(points)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,20 +108,6 @@ mod tests {
             [Some(1.5), None, None, Some(-0.002), Some(1.0), None]
         );
         assert!(serde_json::from_str::<Value>("1.5").is_err());
-    }
-
-    #[test]
-    fn punkte_einordnen() {
-        let grid = Grid {
-            start: 60,
-            step: 60,
-            len: 3,
-        };
-        let read = |json: &str| points(Some(serde_json::from_str(json).unwrap()), grid);
-        let out = read(r#"[[60, "1"], [180, "3"], [240, "4"]]"#).unwrap();
-        assert_eq!(*out, [Some(1.0), None, Some(3.0)]);
-        assert!(read(r#"{"a": 1}"#).is_err());
-        assert_eq!(*points(None, grid).unwrap(), [None; 3]);
     }
 
     #[test]
