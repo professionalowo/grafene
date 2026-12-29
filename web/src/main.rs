@@ -258,6 +258,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                         on:click=move |_| range.set(seconds)>{label}</button>
                 }).collect_view()}
             </div>
+            <ThemeButton />
             <button on:click=logout>"Abmelden"</button>
         </header>
         {move || error.get().map(|e| view! {
@@ -305,4 +306,40 @@ fn SectionTitle(page: Page, row: usize) -> impl IntoView {
             </Title>
         </div>
     }
+}
+
+/// Wechselt zwischen Systemeinstellung, hell und dunkel. start.js stellt die Wahl beim Laden her
+#[component]
+fn ThemeButton() -> impl IntoView {
+    const KEY: &str = "theme";
+    let root = || document().document_element();
+    let theme = RwSignal::new(root().and_then(|r| r.get_attribute("data-theme")));
+    let next = move |_| {
+        let new = match theme.get_untracked().as_deref() {
+            None => Some("light"),
+            Some("light") => Some("dark"),
+            Some(_) => None,
+        };
+        let storage = window().local_storage().ok().flatten();
+        // Ohne Speicher (etwa blockiert) gilt die Wahl bis zum Neuladen
+        if let Some(root) = root() {
+            let _ = match new {
+                Some(t) => root.set_attribute("data-theme", t),
+                None => root.remove_attribute("data-theme"),
+            };
+        }
+        if let Some(storage) = storage {
+            let _ = match new {
+                Some(t) => storage.set_item(KEY, t),
+                None => storage.remove_item(KEY),
+            };
+        }
+        theme.set(new.map(str::to_owned));
+    };
+    let label = move || match theme.get().as_deref() {
+        None => "◐ Auto",
+        Some("light") => "☀ Hell",
+        Some(_) => "☾ Dunkel",
+    };
+    view! { <button class="theme" title="Darstellung wechseln" on:click=next>{label}</button> }
 }
