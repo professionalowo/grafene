@@ -1,0 +1,346 @@
+//! Liest die Dashboards aus einer TOML-Datei. Das Format ist in dashboards.toml beschrieben.
+mod edit;
+mod store;
+
+pub use store::Store;
+
+use grafene_shared::{Color, Kind, Level, Size, Step, Unit};
+use serde::Deserialize;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+/// Gilt, wenn in der Config keine eigene Datei angegeben ist
+const BUILT_IN: &str = include_str!("../../../dashboards.toml");
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Boards {
+    /// Container mit fester Farbe
+    #[serde(default)]
+    pub containers: Box<[Container]>,
+    #[serde(rename = "dashboard")]
+    pub list: Box<[Board]>,
+}
+
+impl Boards {
+    fn position(&self, uid: &str) -> Option<usize> {
+        self.list.iter().position(|b| *b.uid == *uid)
+    }
+
+    pub fn find(&self, uid: &str) -> Option<&Board> {
+        self.list.iter().find(|b| *b.uid == *uid)
+    }
+}
+
+/// Name eines Docker-Containers. Nur erlaubte Zeichen, weil er in die Abfragen eingesetzt wird
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(try_from = "Box<str>")]
+pub struct Container(Box<str>);
+
+impl TryFrom<Box<str>> for Container {
+    type Error = String;
+
+    fn try_from(name: Box<str>) -> Result<Self, String> {
+        let allowed = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
+        if name.is_empty() || !name.bytes().all(allowed) {
+            return Err(format!("\"{name}\" ist kein gueltiger Containername"));
+        }
+        Ok(Self(name))
+    }
+}
+
+impl Container {
+    pub const fn name(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Texte liegen als Arc<str> oder Box<str> vor, weil sie sich nach dem Laden nicht mehr aendern.
+/// Arc, wo die Antwort an den Browser denselben Text mitbenutzt
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Board {
+    pub uid: Arc<str>,
+    pub title: Arc<str>,
+    #[serde(rename = "row")]
+    pub rows: Box<[Row]>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Row {
+    pub title: Arc<str>,
+    #[serde(rename = "panel")]
+    pub panels: Box<[Panel]>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Panel {
+    #[serde(rename = "type")]
+    pub kind: Kind,
+    pub title: Arc<str>,
+    #[serde(default)]
+    pub desc: Arc<str>,
+    query: Option<Box<str>>,
+    legend: Option<Box<str>>,
+    color: Option<Color>,
+    /// Nach dem Laden immer gefuellt, auch wenn in der Datei nur `query` steht
+    #[serde(default)]
+    pub queries: Vec<Query>,
+    #[serde(default)]
+    pub unit: Unit,
+    pub decimals: Option<u8>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    warn: Option<f64>,
+    critical: Option<f64>,
+    warn_below: Option<f64>,
+    critical_below: Option<f64>,
+    w: Option<u8>,
+    h: Option<u8>,
+    #[serde(default)]
+    pub stacked: bool,
+    #[serde(default)]
+    pub by_container: bool,
+    /// Farbe nach Beschriftung, fuer Abfragen mit mehreren Kurven
+    #[serde(default)]
+    pub colors: HashMap<Box<str>, Color>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Query {
+    pub query: Box<str>,
+    #[serde(default)]
+    pub legend: Box<str>,
+    pub color: Option<Color>,
+}
+
+impl Panel {
+    pub fn size(&self) -> Size<u8> {
+        let (width, height) = match self.kind {
+            Kind::Stat => (6, 5),
+            Kind::State => (24, 4),
+            Kind::Gauge => (4, 6),
+            Kind::Bars | Kind::Chart => (12, 8),
+        };
+        Size {
+            width: self.w.unwrap_or(width),
+            height: self.h.unwrap_or(height),
+        }
+    }
+
+    pub fn steps(&self) -> Box<[Step]> {
+        let below = self.warn_below.is_some() || self.critical_below.is_some();
+        if !below && self.warn.is_none() && self.critical.is_none() {
+            return Box::default();
+        }
+        // Mehr als drei Stufen gibt es nicht
+        let mut steps = Vec::with_capacity(3);
+        if below {
+            // Von unten nach oben: rot, gelb, gruen
+            let mut from = f64::MIN;
+            for (limit, level) in [
+                (self.critical_below, Level::Critical),
+                (self.warn_below, Level::Warn),
+            ] {
+                if let Some(limit) = limit {
+                    steps.push(Step::new(from, level));
+                    from = limit;
+                }
+            }
+            steps.push(Step::new(from, Level::Good));
+        } else {
+            steps.push(Step::new(f64::MIN, Level::Good));
+            steps.extend(self.warn.map(|v| Step::new(v, Level::Warn)));
+            steps.extend(self.critical.map(|v| Step::new(v, Level::Critical)));
+        }
+        steps.into_boxed_slice()
+    }
+
+    /// Bringt `query` und `queries` auf eine Form und prueft alles, was TOML allein nicht prueft
+    fn prepare(&mut self, containers: &str) -> Result<(), &'static str> {
+        self.collect_queries()?;
+        for q in &mut self.queries {
+            if q.query.contains("$containers") {
+                q.query = q.query.replace("$containers", containers).into();
+            }
+        }
+        self.check_colors()?;
+        self.check_limits()?;
+        let Size { width, height } = self.size();
+        if !(1..=24).contains(&width) || !(1..=40).contains(&height) {
+            return Err("w muss 1-24 sein und h 1-40");
+        }
+        if matches!((self.min, self.max), (Some(min), Some(max)) if min >= max) {
+            return Err("min muss kleiner sein als max");
+        }
+        Ok(())
+    }
+
+    fn collect_queries(&mut self) -> Result<(), &'static str> {
+        match (self.query.take(), self.queries.is_empty()) {
+            (Some(query), true) => self.queries.push(Query {
+                query,
+                legend: self.legend.take().unwrap_or_default(),
+                color: self.color.take(),
+            }),
+            (None, false) if self.legend.is_none() && self.color.is_none() => {}
+            (None, false) => {
+                return Err("legend und color gehoeren bei queries in die einzelnen Eintraege");
+            }
+            (Some(_), false) => return Err("entweder query oder queries angeben, nicht beides"),
+            (None, true) => return Err("query fehlt"),
+        }
+        Ok(())
+    }
+
+    fn check_colors(&self) -> Result<(), &'static str> {
+        let colored = !self.colors.is_empty() || self.queries.iter().any(|q| q.color.is_some());
+        let allowed = !self.by_container && matches!(self.kind, Kind::Chart | Kind::Stat);
+        if colored && !allowed {
+            return Err(
+                "color und colors gehen nur bei chart und stat, und nicht mit by_container",
+            );
+        }
+        Ok(())
+    }
+
+    fn check_limits(&self) -> Result<(), &'static str> {
+        let above = [self.warn, self.critical];
+        let below = [self.warn_below, self.critical_below];
+        // TOML kennt nan und inf, JSON nicht: Der Browser koennte das Dashboard nicht lesen
+        if above.iter().chain(&below).flatten().any(|v| !v.is_finite()) {
+            return Err("warn und critical muessen normale Zahlen sein");
+        }
+        if above.iter().any(Option::is_some) && below.iter().any(Option::is_some) {
+            return Err("warn/critical und warn_below/critical_below nicht mischen");
+        }
+        if self.steps().windows(2).any(|s| s[0].from >= s[1].from) {
+            return Err("critical muss strenger sein als warn");
+        }
+        Ok(())
+    }
+}
+
+fn parse(text: &str) -> Result<Boards, String> {
+    let mut boards: Boards = toml::from_str(text).map_err(|e| e.to_string())?;
+    if boards.list.is_empty() {
+        return Err("kein Dashboard angelegt".into());
+    }
+    if boards.containers.len() > 8 {
+        return Err("containers: hoechstens 8, mehr Farben sind nicht unterscheidbar".into());
+    }
+    let names: Vec<_> = boards.containers.iter().map(Container::name).collect();
+    let containers = names.join("|");
+    let mut uids = HashSet::new();
+    for board in &mut boards.list {
+        let uid = &board.uid;
+        if uid.is_empty()
+            || !uid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        {
+            return Err(format!("uid \"{uid}\": nur a-z, 0-9, - und _ erlaubt"));
+        }
+        if !uids.insert(uid.clone()) {
+            return Err(format!("uid \"{uid}\" ist doppelt"));
+        }
+        for panel in board.rows.iter_mut().flat_map(|r| &mut r.panels) {
+            panel
+                .prepare(&containers)
+                .map_err(|e| format!("Dashboard \"{uid}\", Panel \"{}\": {e}", panel.title))?;
+        }
+    }
+    Ok(boards)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn panel(fields: &str) -> Result<Boards, String> {
+        parse(&format!(
+            "containers = ['a', 'b']\n[[dashboard]]\nuid = 'x'\ntitle = 'X'\n[[dashboard.row]]\ntitle = 'R'\n[[dashboard.row.panel]]\ntype = 'stat'\ntitle = 'P'\n{fields}"
+        ))
+    }
+
+    #[test]
+    fn mitgelieferte_datei_ist_gueltig() {
+        assert_eq!(parse(BUILT_IN).unwrap().list.len(), 5);
+    }
+
+    #[test]
+    fn felder() {
+        let b = panel("query = 'x{name=~\"$containers\"}'\nwarn_below = 600").unwrap();
+        let p = &b.list[0].rows[0].panels[0];
+        assert_eq!(&*p.queries[0].query, "x{name=~\"a|b\"}");
+        assert_eq!(
+            *p.steps(),
+            [
+                Step::new(f64::MIN, Level::Warn),
+                Step::new(600.0, Level::Good)
+            ]
+        );
+        assert_eq!(
+            p.size(),
+            Size {
+                width: 6,
+                height: 5
+            }
+        );
+        let b = panel("query = 'x'\nwarn_below = 99\ncritical_below = 90").unwrap();
+        assert_eq!(
+            *b.list[0].rows[0].panels[0].steps(),
+            [
+                Step::new(f64::MIN, Level::Critical),
+                Step::new(90.0, Level::Warn),
+                Step::new(99.0, Level::Good)
+            ]
+        );
+    }
+
+    #[test]
+    fn fehler_werden_gemeldet() {
+        for (fields, part) in [
+            ("", "query fehlt"),
+            ("query = 'x'\nqueries = [{ query = 'y' }]", "nicht beides"),
+            ("query = 'x'\nwarn = 5\ncritical = 3", "strenger"),
+            ("query = 'x'\nwarn = 5\nwarn_below = 3", "nicht mischen"),
+            ("query = 'x'\nw = 25", "1-24"),
+            ("query = 'x'\nwarn = nan", "normale Zahlen"),
+            ("query = 'x'\ncritical_below = inf", "normale Zahlen"),
+            ("query = 'x'\ncolor = 'lila'", "lila"),
+            (
+                "query = 'x'\ncolor = 'red'\nby_container = true",
+                "gehen nur bei",
+            ),
+            ("query = 'x'\nfarbe = 'rot'", "farbe"),
+            ("query = 'x'\nunit = 'liter'", "liter"),
+        ] {
+            let error = panel(fields).unwrap_err();
+            assert!(error.contains(part), "{fields}: {error}");
+        }
+    }
+
+    #[test]
+    fn containernamen() {
+        let read = |name: &str| Container::try_from(Box::from(name));
+        assert_eq!(
+            read("node-exporter_1.a").unwrap().name(),
+            "node-exporter_1.a"
+        );
+        for bad in ["", "a|b", "a\"}", "a b", "ä"] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
+        let text = BUILT_IN.replacen("containers = [\"", "containers = [\".*", 1);
+        assert!(
+            parse(&text)
+                .unwrap_err()
+                .contains("kein gueltiger Containername")
+        );
+    }
+}
