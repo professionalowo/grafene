@@ -3,7 +3,7 @@
 #
 # Panel-Felder:
 #   type       stat (Zahl), state (OK/AUS bei 1/0), gauge (Tacho), bars (Balken), chart (Verlauf)
-#   title      Ueberschrift, auch in der Oberflaeche ueber den Stift am Panel aenderbar
+#   title      Ueberschrift, auch in der Oberflaeche per Rechtsklick aenderbar
 #   desc       Erklaerung hinter dem Info-Symbol (optional)
 #   query      PromQL. $rate = passendes Zeitfenster fuer rate(), $containers = Liste unten als Regex
 #   legend     Beschriftung, {{name}} setzt das Label "name" ein (optional)

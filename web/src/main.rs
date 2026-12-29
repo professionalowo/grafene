@@ -8,7 +8,7 @@ use gloo_net::http::{Request, Response};
 use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, Login, RANGES, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
 use std::time::Duration;
-use title::{Page, Title};
+use title::{Page, Title, open_menu};
 use wasm_bindgen::{JsCast, prelude::Closure};
 
 const REFRESH: Duration = Duration::from_secs(60);
@@ -282,9 +282,10 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     }
                     let saved = Callback::new(move |new| boards.update(|b| b[i].title = new));
                     let title = b.title.clone();
+                    let menu = RwSignal::new(None);
                     view! {
-                        <Title page uid=b.uid target=Target::Dashboard title=b.title saved>
-                            <a href=href.clone() aria-current="page">{title.clone()}</a>
+                        <Title page uid=b.uid target=Target::Dashboard title=b.title saved menu>
+                            <a href=href.clone() aria-current="page" on:contextmenu=open_menu(page, menu)>{title.clone()}</a>
                         </Title>
                     }
                     .into_any()
@@ -337,10 +338,11 @@ fn SectionTitle(page: Page, row: usize) -> impl IntoView {
             }
         });
     });
+    let menu = RwSignal::new(None);
     view! {
-        <div class="section">
-            <Title page uid=page.uid() target=Target::Row(row) title saved>
-                <h2>{title}</h2>
+        <div class="section" on:contextmenu=open_menu(page, menu)>
+            <Title page uid=page.uid() target=Target::Row(row) title saved menu>
+                <h2 tabindex="0">{title}</h2>
             </Title>
         </div>
     }

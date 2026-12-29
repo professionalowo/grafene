@@ -1,7 +1,7 @@
 use crate::{
     chart::{Chart, Sparkline, Table},
     colors::ColorMenu,
-    title::{Page, Title},
+    title::{Page, Title, open_menu},
 };
 use grafene_shared::{Kind, Level, Panel, Target, format::format};
 use leptos::prelude::*;
@@ -55,14 +55,15 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     let hover = RwSignal::new(None::<usize>);
     let only = RwSignal::new(vec![]);
     let table = RwSignal::new(false);
+    let menu = RwSignal::new(None);
     let is_chart = head.kind == Kind::Chart;
 
     view! {
-        <article class=format!("panel {:?}", head.kind)
+        <article class=format!("panel {:?}", head.kind) on:contextmenu=open_menu(page, menu)
             style=format!("grid-column: span {}; min-height: {}px", head.w, u32::from(head.h) * 32)>
             <div class="head">
-                <Title page uid=page.uid() target=Target::Panel { row, index } title saved>
-                    <h3>{title}</h3>
+                <Title page uid=page.uid() target=Target::Panel { row, index } title saved menu>
+                    <h3 tabindex="0">{title}</h3>
                 </Title>
                 {matches!(head.kind, Kind::Chart | Kind::Stat).then(|| view! { <ColorMenu page row index panel /> })}
                 {(!head.desc.is_empty()).then(|| view! {

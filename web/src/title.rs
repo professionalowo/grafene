@@ -2,6 +2,7 @@ use crate::View;
 use gloo_net::http::Request;
 use grafene_shared::{Board, Rename, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
+use wasm_bindgen::JsCast;
 
 /// Was alle Teile der Seite gemeinsam brauchen
 #[derive(Clone, Copy)]
@@ -48,7 +49,24 @@ impl Page {
     }
 }
 
-/// Ueberschrift (children) mit Stift zum Umbenennen, gespeichert wird in dashboards.toml
+/// Wo das Kontextmenue offen ist, gemessen am Fenster
+pub type MenuAt = RwSignal<Option<(i32, i32)>>;
+
+/// Rechtsklick: eigenes Menue, ausser in Eingabefeldern (dort braucht man Einfuegen usw.)
+pub fn open_menu(page: Page, menu: MenuAt) -> impl Fn(ev::MouseEvent) + Copy + 'static {
+    let editable = page.editable();
+    move |event| {
+        let target = event.target();
+        let in_input = target.is_some_and(|t| t.has_type::<web_sys::HtmlInputElement>());
+        if editable.get_untracked() && !in_input {
+            event.prevent_default();
+            menu.set(Some((event.client_x(), event.client_y())));
+        }
+    }
+}
+
+/// Ueberschrift (children), die sich ueber das Kontextmenue umbenennen laesst. Gespeichert wird
+/// in dashboards.toml. Wo man dafuer klicken kann, legt der Aufrufer mit `open_menu` fest
 #[component]
 pub fn Title(
     page: Page,
@@ -57,9 +75,15 @@ pub fn Title(
     #[prop(into)] title: Signal<String>,
     /// Uebernimmt den neuen Namen in die Anzeige
     saved: Callback<String>,
+    menu: MenuAt,
     children: ChildrenFn,
 ) -> impl IntoView {
-    let editable = page.editable();
+    let entry = NodeRef::<html::Button>::new();
+    Effect::new(move || {
+        if let Some(entry) = entry.get() {
+            let _ = entry.focus();
+        }
+    });
     // Beim Bearbeiten: der Name, mit dem angefangen wurde
     let editing = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
@@ -120,9 +144,14 @@ pub fn Title(
         .into_any(),
         None => view! {
             {children()}
-            {move || editable.get().then(|| view! {
-                <button class="edit" title="Umbenennen" aria-label=move || format!("{} umbenennen", title.get())
-                    on:click=move |_| editing.set(Some(title.get_untracked()))>"✎"</button>
+            {move || menu.get().map(|(x, y)| view! {
+                <div class="backdrop" on:click=move |_| menu.set(None) on:wheel=move |_| menu.set(None)
+                    on:contextmenu=move |e| { e.prevent_default(); e.stop_propagation(); menu.set(None) }></div>
+                <div class="menu" role="menu" style=format!("left: min({x}px, 100vw - 150px); top: min({y}px, 100vh - 50px)")
+                    on:keydown=move |e| if e.key() == "Escape" || e.key() == "Tab" { menu.set(None) }>
+                    <button node_ref=entry role="menuitem"
+                        on:click=move |_| { menu.set(None); editing.set(Some(title.get_untracked())) }>"Umbenennen"</button>
+                </div>
             })}
         }
         .into_any(),
