@@ -5,7 +5,7 @@ use super::{
     response::{Response, Sample},
 };
 use grafene_shared::{Grid, Reading, Series};
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 use tokio::sync::Semaphore;
 
 /// So viele Abfragen laufen gleichzeitig. Jede braucht Platz fuer ihre Antwort, und jede offene
@@ -18,11 +18,10 @@ const FIRST_PAUSE: Duration = Duration::from_millis(200);
 /// So lange bleiben unbenutzte Verbindungen offen
 const KEEP_OPEN: Duration = Duration::from_secs(2);
 
-#[derive(Clone)]
 pub struct Prometheus {
     http: reqwest::Client,
-    url: Arc<str>,
-    slots: Arc<Semaphore>,
+    url: Box<str>,
+    slots: Semaphore,
 }
 
 impl Prometheus {
@@ -34,7 +33,7 @@ impl Prometheus {
         Ok(Self {
             http,
             url: url.trim_end_matches('/').into(),
-            slots: Arc::new(Semaphore::new(PARALLEL)),
+            slots: Semaphore::new(PARALLEL),
         })
     }
 
@@ -152,6 +151,7 @@ impl Prometheus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     /// Fragt ein falsches Prometheus, das der Reihe nach diese Antworten schickt und jeweils
     /// auflegt. Eine leere Antwort heisst: gar nicht antworten. Dazu die Zahl der Anfragen

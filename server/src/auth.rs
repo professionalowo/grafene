@@ -12,7 +12,7 @@ use grafene_shared::Login;
 use std::{
     collections::HashMap,
     fmt::Write,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
@@ -85,7 +85,7 @@ fn cookie(headers: &HeaderMap, token: &str, max_age: u64) -> String {
 }
 
 pub async fn login(
-    State(app): State<App>,
+    State(app): State<Arc<App>>,
     headers: HeaderMap,
     Json(login): Json<Login>,
 ) -> Response {
@@ -109,7 +109,7 @@ pub async fn login(
     }
 }
 
-pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Response {
+pub async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     if let Some(token) = token(&headers) {
         app.auth.sessions().remove(token);
     }
@@ -120,7 +120,7 @@ pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Response {
         .into_response()
 }
 
-pub async fn require(State(app): State<App>, request: Request, next: Next) -> Response {
+pub async fn require(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     let public = PUBLIC.contains(&request.uri().path());
     if public || token(request.headers()).is_some_and(|t| app.auth.valid(t)) {
         next.run(request).await

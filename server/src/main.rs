@@ -21,11 +21,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return healthcheck(config.listen.port());
     }
 
-    let app = api::App {
-        auth: Arc::new(auth::Auth::new(config.password)),
-        boards: Arc::new(boards::Store::open(config.dashboards)?),
+    let app = Arc::new(api::App {
+        auth: auth::Auth::new(config.password),
+        boards: boards::Store::open(config.dashboards)?,
         prometheus: prom::Prometheus::new(&config.prometheus)?,
-    };
+    });
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     println!("grafene laeuft auf {}", listener.local_addr()?);
     tokio::select! {

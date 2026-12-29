@@ -20,15 +20,15 @@ use tower_http::{
     set_header::SetResponseHeaderLayer,
 };
 
-#[derive(Clone)]
+/// Was alle Anfragen gemeinsam benutzen
 pub struct App {
-    pub auth: Arc<auth::Auth>,
-    pub boards: Arc<boards::Store>,
+    pub auth: auth::Auth,
+    pub boards: boards::Store,
     pub prometheus: prom::Prometheus,
 }
 
 /// Neue Adressen brauchen von selbst eine Anmeldung, Ausnahmen stehen in `auth::PUBLIC`
-fn routes() -> Router<App> {
+fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/boards", get(list))
         .route("/api/board/{uid}", get(board))
@@ -40,7 +40,7 @@ fn routes() -> Router<App> {
 }
 
 /// `web_dir` ist der Ordner mit dem gebauten Frontend
-pub fn router(app: App, web_dir: &std::path::Path) -> Router {
+pub fn router(app: Arc<App>, web_dir: &std::path::Path) -> Router {
     let header = |name: HeaderName, value| {
         SetResponseHeaderLayer::overriding(name, HeaderValue::from_static(value))
     };
@@ -64,7 +64,7 @@ pub fn router(app: App, web_dir: &std::path::Path) -> Router {
         .with_state(app)
 }
 
-async fn list(State(app): State<App>) -> Json<Box<[BoardInfo]>> {
+async fn list(State(app): State<Arc<App>>) -> Json<Box<[BoardInfo]>> {
     let info = |b: &boards::Board| BoardInfo {
         uid: b.uid.clone(),
         title: b.title.clone(),
@@ -78,7 +78,7 @@ struct BoardQuery {
 }
 
 async fn board(
-    State(app): State<App>,
+    State(app): State<Arc<App>>,
     Path(uid): Path<String>,
     Query(query): Query<BoardQuery>,
 ) -> Result<Json<Board>, StatusCode> {
@@ -111,7 +111,7 @@ impl IntoResponse for EditError {
 }
 
 async fn rename(
-    State(app): State<App>,
+    State(app): State<Arc<App>>,
     Path(uid): Path<String>,
     Json(change): Json<Rename>,
 ) -> Result<StatusCode, EditError> {
@@ -120,7 +120,7 @@ async fn rename(
 }
 
 async fn recolor(
-    State(app): State<App>,
+    State(app): State<Arc<App>>,
     Path(uid): Path<String>,
     Json(change): Json<Recolor>,
 ) -> Result<StatusCode, EditError> {
