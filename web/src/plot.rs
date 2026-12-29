@@ -20,7 +20,7 @@ pub struct Curve {
     pub runs: Box<[Box<[Point]>]>,
 }
 
-/// Stelle im Diagramm, gemessen von oben links: in CSS-Pixeln, bei `line` als Anteil von 0 bis 1
+/// Stelle, gemessen von oben links: in CSS-Pixeln, bei `line` als Anteil von 0 bis 1
 #[derive(Clone, Copy)]
 pub struct Position {
     pub x: f32,
@@ -29,9 +29,9 @@ pub struct Position {
 
 /// Groesse des Diagramms, beim Zeichnen in Geraetepixeln, sonst in CSS-Pixeln
 #[derive(Clone, Copy)]
-pub struct Size {
-    pub width: f32,
-    pub height: f32,
+pub struct Size<T = f32> {
+    pub width: T,
+    pub height: T,
 }
 
 /// Wert zwischen `from` und `to`, `share` laeuft von 0 bis 1
@@ -225,15 +225,15 @@ impl Gpu {
         })
     }
 
-    fn draw(&self, surface: &wgpu::Surface, size: (u32, u32), instances: &[Instance]) {
+    fn draw(&self, surface: &wgpu::Surface, size: Size<u32>, instances: &[Instance]) {
         surface.configure(
             &self.device,
             &wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format: FORMAT,
                 color_space: Default::default(),
-                width: size.0,
-                height: size.1,
+                width: size.width,
+                height: size.height,
                 present_mode: wgpu::PresentMode::Fifo,
                 desired_maximum_frame_latency: 2,
                 alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
@@ -376,7 +376,7 @@ fn paint(
         };
         let color = |color| resolve(canvas, color);
         let instances = instances(curves, size, scale, line_width, color);
-        gpu.draw(surface, (width, height), &instances);
+        gpu.draw(surface, Size { width, height }, &instances);
     }
 }
 

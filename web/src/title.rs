@@ -1,4 +1,4 @@
-use crate::View;
+use crate::{View, plot::Position};
 use gloo_net::http::Request;
 use grafene_shared::{Board, Rename, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
@@ -50,7 +50,7 @@ impl Page {
 }
 
 /// Wo das Kontextmenue offen ist, gemessen am Fenster
-pub type MenuAt = RwSignal<Option<(i32, i32)>>;
+pub type MenuAt = RwSignal<Option<Position>>;
 
 /// Rechtsklick: eigenes Menue, ausser in Eingabefeldern (dort braucht man Einfuegen usw.)
 pub fn open_menu(page: Page, menu: MenuAt) -> impl Fn(ev::MouseEvent) + Copy + 'static {
@@ -60,7 +60,10 @@ pub fn open_menu(page: Page, menu: MenuAt) -> impl Fn(ev::MouseEvent) + Copy + '
         let in_input = target.is_some_and(|t| t.has_type::<web_sys::HtmlInputElement>());
         if editable.get_untracked() && !in_input {
             event.prevent_default();
-            menu.set(Some((event.client_x(), event.client_y())));
+            menu.set(Some(Position {
+                x: event.client_x() as f32,
+                y: event.client_y() as f32,
+            }));
         }
     }
 }
@@ -150,7 +153,7 @@ pub fn Title(
         .into_any(),
         None => view! {
             {children()}
-            {move || menu.get().map(|(x, y)| view! {
+            {move || menu.get().map(|Position { x, y }| view! {
                 <div class="backdrop" on:click=move |_| menu.set(None) on:wheel=move |_| menu.set(None)
                     on:touchmove=move |_| menu.set(None)
                     on:contextmenu=move |e| { e.prevent_default(); e.stop_propagation(); menu.set(None) }></div>
