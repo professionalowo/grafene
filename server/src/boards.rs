@@ -1,8 +1,8 @@
 //! Liest die Dashboards aus einer TOML-Datei. Das Format ist in dashboards.toml beschrieben.
-use grafene_shared::{Kind, Level, Rename, Target, Unit};
+use grafene_shared::{Color, Kind, Level, Recolor, Rename, Target, Unit};
 use serde::Deserialize;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -66,6 +66,9 @@ pub struct Panel {
     pub stacked: bool,
     #[serde(default)]
     pub by_container: bool,
+    /// Farbe nach Beschriftung, fuer Abfragen mit mehreren Kurven
+    #[serde(default)]
+    pub colors: HashMap<String, Color>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -75,21 +78,6 @@ pub struct Query {
     #[serde(default)]
     pub legend: String,
     pub color: Option<Color>,
-}
-
-/// Farbplaetze der Oberflaeche, die Werte fuer Hell und Dunkel stehen in style.css
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Color {
-    Gray,
-    Blue,
-    Orange,
-    Teal,
-    Yellow,
-    Pink,
-    Green,
-    Violet,
-    Red,
 }
 
 impl Panel {
@@ -146,10 +134,12 @@ impl Panel {
         for q in &mut self.queries {
             q.query = q.query.replace("$containers", containers);
         }
-        if self.queries.iter().any(|q| q.color.is_some())
+        if (!self.colors.is_empty() || self.queries.iter().any(|q| q.color.is_some()))
             && (self.by_container || !matches!(self.kind, Kind::Chart | Kind::Stat))
         {
-            return Err("color geht nur bei chart und stat, und nicht mit by_container");
+            return Err(
+                "color und colors gehen nur bei chart und stat, und nicht mit by_container",
+            );
         }
         let above = self.warn.is_some() || self.critical.is_some();
         let below = self.warn_below.is_some() || self.critical_below.is_some();
@@ -201,9 +191,10 @@ fn parse(text: &str) -> Result<Boards, String> {
     Ok(boards)
 }
 
+const CHANGED: &str = "Der Eintrag wurde inzwischen geändert, bitte die Seite neu laden";
+
 /// Ersetzt nur den Titel, der Rest der Datei bleibt Zeichen fuer Zeichen gleich
 fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, String> {
-    const CHANGED: &str = "Der Eintrag wurde inzwischen geändert, bitte die Seite neu laden";
     let title = change.new.trim();
     if title.is_empty() || title.chars().count() > 100 || title.chars().any(char::is_control) {
         return Err("Der Name muss 1 bis 100 Zeichen lang sein".into());
@@ -235,6 +226,108 @@ fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, String> {
     *value = title.into();
     *value.decor_mut() = decor;
     Ok(doc.to_string())
+}
+
+/// Setzt oder entfernt (None) einen Eintrag, ohne den Rest der Tabelle anzufassen
+fn set_entry(table: &mut toml_edit::Item, key: &str, value: Option<&str>) -> Option<()> {
+    let entries = table.as_table_like_mut()?;
+    match (value, entries.get_mut(key).and_then(|i| i.as_value_mut())) {
+        (Some(new), Some(old)) => {
+            let decor = old.decor().clone();
+            *old = new.into();
+            *old.decor_mut() = decor;
+        }
+        (Some(new), None) => {
+            entries.insert(key, toml_edit::value(new));
+        }
+        (None, _) => {
+            entries.remove(key);
+        }
+    }
+    // Abstaende um die Klammern und Kommas geradeziehen
+    if let Some(inline) = table.as_inline_table_mut() {
+        inline.fmt();
+    }
+    Some(())
+}
+
+/// Aendert die Farbe einer Kurve. Wo sie steht, haengt von der Art der Abfrage ab
+fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<String, String> {
+    let boards = parse(text).map_err(|e| format!("dashboards.toml ist fehlerhaft: {e}"))?;
+    let (board, def) = boards
+        .list
+        .iter()
+        .enumerate()
+        .find(|(_, b)| b.uid == uid)
+        .ok_or(CHANGED)?;
+    let panel = def
+        .rows
+        .get(change.row)
+        .and_then(|r| r.panels.get(change.index))
+        .filter(|p| p.title == change.title)
+        .ok_or(CHANGED)?;
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+
+    if panel.by_container {
+        // Der Platz in der Liste ist die Farbe: mit dem bisherigen Besitzer tauschen
+        let list = &boards.containers;
+        let from = list
+            .iter()
+            .position(|c| *c == change.series)
+            .ok_or("Nur Container aus der Liste containers haben eine eigene Farbe")?;
+        let to = change
+            .color
+            .and_then(|c| (c as usize).checked_sub(1))
+            .filter(|to| *to < list.len())
+            .ok_or("Diese Farbe ist erst frei, wenn mehr Container in der Liste stehen")?;
+        let items = doc["containers"].as_array_mut().ok_or(CHANGED)?;
+        for (place, name) in [(from, &list[to]), (to, &list[from])] {
+            let item = items.get_mut(place).ok_or(CHANGED)?;
+            let decor = item.decor().clone();
+            *item = name.as_str().into();
+            *item.decor_mut() = decor;
+        }
+        return Ok(doc.to_string());
+    }
+
+    if !matches!(panel.kind, Kind::Chart | Kind::Stat) {
+        return Err("Farben gibt es nur bei Verläufen".into());
+    }
+    let query = panel.queries.get(change.query).ok_or(CHANGED)?;
+    let color = change.color.map(Color::name);
+    let item = doc
+        .get_mut("dashboard")
+        .and_then(|i| i.get_mut(board)?.get_mut("row"))
+        .and_then(|i| i.get_mut(change.row)?.get_mut("panel"))
+        .and_then(|i| i.get_mut(change.index))
+        .ok_or(CHANGED)?;
+    let done = if query.legend.contains("{{") {
+        // Die Abfrage kann mehrere Kurven liefern, deshalb nach Beschriftung
+        if item.get("colors").is_none() {
+            item["colors"] = toml_edit::value(toml_edit::InlineTable::new());
+        }
+        let done = set_entry(&mut item["colors"], &change.series, color);
+        if item["colors"].as_table_like().is_some_and(|t| t.is_empty()) {
+            set_entry(item, "colors", None);
+        }
+        done
+    } else if item.get("queries").is_some() {
+        item.get_mut("queries")
+            .and_then(|q| q.get_mut(change.query))
+            .and_then(|q| match q {
+                // Eintraege in [...] sind Werte, bei [[...]] eigene Tabellen
+                toml_edit::Item::Value(_) | toml_edit::Item::Table(_) => {
+                    set_entry(q, "color", color)
+                }
+                _ => None,
+            })
+    } else {
+        set_entry(item, "color", color)
+    };
+    done.ok_or(CHANGED)?;
+    let new = doc.to_string();
+    parse(&new).map_err(|e| format!("Die Änderung wäre ungültig: {e}"))?;
+    Ok(new)
 }
 
 /// Erst daneben schreiben, dann ersetzen: So ist die Datei nie halb geschrieben
@@ -289,6 +382,14 @@ impl Store {
     }
 
     pub fn rename(&self, uid: &str, change: &Rename) -> Result<(), String> {
+        self.edit(|text| set_title(text, uid, change))
+    }
+
+    pub fn recolor(&self, uid: &str, change: &Recolor) -> Result<(), String> {
+        self.edit(|text| set_color(text, uid, change))
+    }
+
+    fn edit(&self, change: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
         let path = self
             .path
             .as_ref()
@@ -300,7 +401,7 @@ impl Store {
             format!("dashboards.toml lässt sich nicht speichern: {e}")
         };
         let text = std::fs::read_to_string(path).map_err(failed)?;
-        replace(path, &set_title(&text, uid, change)?).map_err(failed)
+        replace(path, &change(&text)?).map_err(failed)
     }
 
     /// Aktuelle Dashboards und, falls die Datei gerade kaputt ist, der Grund
@@ -378,7 +479,7 @@ mod tests {
             ("query = 'x'\ncolor = 'lila'", "lila"),
             (
                 "query = 'x'\ncolor = 'red'\nby_container = true",
-                "color geht nur",
+                "gehen nur bei",
             ),
             ("query = 'x'\nfarbe = 'rot'", "farbe"),
             ("query = 'x'\nunit = 'liter'", "liter"),
@@ -442,6 +543,108 @@ mod tests {
                 .rename("dns", &change("Pi-hole", "Neu"))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn umfaerben() {
+        let text = r#"containers = ["a", "b"] # Liste
+[[dashboard]]
+uid = "x"
+title = "X"
+[[dashboard.row]]
+title = "R"
+[[dashboard.row.panel]]
+type = "chart"
+title = "Viele"
+queries = [
+  { legend = "eins", query = 'q1' }, # erste
+  { legend = "zwei", color = "red", query = 'q2' },
+]
+[[dashboard.row.panel]]
+type = "chart"
+title = "Namen"
+query = 'q'
+legend = "{{name}}"
+[[dashboard.row.panel]]
+type = "stat"
+title = "Zahl"
+query = 'q'
+[[dashboard.row.panel]]
+type = "chart"
+title = "Container"
+query = 'q'
+legend = "{{name}}"
+by_container = true
+"#;
+        let titles = ["Viele", "Namen", "Zahl", "Container"];
+        let set = |text: &str, index: usize, query, series: &str, color| {
+            let change = Recolor {
+                row: 0,
+                index,
+                title: titles[index].into(),
+                query,
+                series: series.into(),
+                color,
+            };
+            set_color(text, "x", &change)
+        };
+        let green = Some(Color::Green);
+        for (index, query, series, color, old, new) in [
+            (
+                0,
+                0,
+                "eins",
+                green,
+                "query = 'q1' }",
+                "query = 'q1', color = \"green\" }",
+            ),
+            (0, 1, "zwei", green, "color = \"red\"", "color = \"green\""),
+            (0, 1, "zwei", None, "color = \"red\", ", ""),
+            (
+                2,
+                0,
+                "",
+                green,
+                "\"Zahl\"\nquery = 'q'\n",
+                "\"Zahl\"\nquery = 'q'\ncolor = \"green\"\n",
+            ),
+            (
+                3,
+                0,
+                "a",
+                Some(Color::Orange),
+                "[\"a\", \"b\"]",
+                "[\"b\", \"a\"]",
+            ),
+        ] {
+            assert_eq!(
+                set(text, index, query, series, color).unwrap(),
+                text.replacen(old, new, 1)
+            );
+        }
+        // Kurven mit Label als Name: Farbe nach Name, und spurlos wieder weg
+        let one = set(text, 1, 0, "Pi-hole (24 h)", green).unwrap();
+        assert!(
+            one.contains("legend = \"{{name}}\"\ncolors = { \"Pi-hole (24 h)\" = \"green\" }\n"),
+            "{one}"
+        );
+        let two = set(&one, 1, 0, "b", Some(Color::Gray)).unwrap();
+        assert_eq!(
+            parse(&two).unwrap().list[0].rows[0].panels[1].colors["b"],
+            Color::Gray
+        );
+        let back = set(
+            &set(&two, 1, 0, "b", None).unwrap(),
+            1,
+            0,
+            "Pi-hole (24 h)",
+            None,
+        );
+        assert_eq!(back.unwrap(), text);
+
+        assert!(set(text, 3, 0, "a", Some(Color::Red)).is_err());
+        assert!(set(text, 3, 0, "Übrige", green).is_err());
+        assert!(set(text, 0, 7, "eins", green).is_err());
     }
 
     #[test]

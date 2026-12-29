@@ -9,7 +9,7 @@ use axum::{
     middleware,
     routing::{get, post, put},
 };
-use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, RANGES, Rename};
+use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, RANGES, Recolor, Rename};
 use serde::Deserialize;
 use std::{
     error::Error,
@@ -84,6 +84,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .route("/api/boards", get(list))
         .route("/api/board/{uid}", get(board))
         .route("/api/board/{uid}/title", put(rename))
+        .route("/api/board/{uid}/color", put(recolor))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require))
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
@@ -186,6 +187,17 @@ async fn rename(
 ) -> Result<StatusCode, (StatusCode, String)> {
     app.boards
         .rename(&uid, &change)
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(|e| (StatusCode::CONFLICT, e))
+}
+
+async fn recolor(
+    State(app): State<App>,
+    Path(uid): Path<String>,
+    Json(change): Json<Recolor>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    app.boards
+        .recolor(&uid, &change)
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(|e| (StatusCode::CONFLICT, e))
 }

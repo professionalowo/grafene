@@ -1,7 +1,7 @@
 //! Fragt Prometheus ab und fuellt die Dashboards mit Werten.
-use crate::boards::{self, Color};
+use crate::boards;
 use futures_util::future::{join_all, try_join, try_join_all};
-use grafene_shared::{Board, Data, Grid, Kind, Panel, Row, Series};
+use grafene_shared::{Board, Color, Data, Grid, Kind, Panel, Row, Series};
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -152,6 +152,7 @@ impl Prometheus {
             max: def.max,
             steps: def.steps(),
             stacked: def.stacked,
+            by_container: def.by_container,
             data,
         }
     }
@@ -168,7 +169,7 @@ impl Prometheus {
         // Wie $__rate_interval bei Grafana: mindestens vier Messungen
         let window = (grid.step + SCRAPE_INTERVAL).max(4 * SCRAPE_INTERVAL);
 
-        let results = try_join_all(def.queries.iter().map(|q| async move {
+        let results = try_join_all(def.queries.iter().enumerate().map(|(i, q)| async move {
             let template = &q.legend;
             let query = q.query.replace("$rate", &format!("{window}s"));
             let instant = async {
@@ -205,14 +206,21 @@ impl Prometheus {
                 .iter()
                 .map(|s| Series {
                     name: legend(template, &s.metric),
-                    color: 0,
+                    query: i,
                     points: points(s, grid),
+                    ..Series::default()
                 })
                 .collect();
             series.sort_by(|a, b| a.name.cmp(&b.name));
             // Mehrere Kurven in derselben Farbe waeren nicht zu unterscheiden
             let color = q.color.filter(|_| series.len() == 1);
-            let series: Vec<_> = series.into_iter().map(|s| (s, color)).collect();
+            let series: Vec<_> = series
+                .into_iter()
+                .map(|s| {
+                    let color = def.colors.get(&s.name).copied().or(color);
+                    (s, color)
+                })
+                .collect();
             Ok::<_, String>((current.collect::<Vec<_>>(), series))
         }))
         .await?;
@@ -251,6 +259,7 @@ fn assign_colors(series: &mut [(Series, Option<Color>)]) {
         .collect();
     let mut free = (1..=8).filter(|slot| !taken.contains(slot));
     for (s, color) in series {
+        s.fixed = color.is_some();
         s.color = color.map_or_else(|| free.next().unwrap_or(0), |c| c as u8);
     }
 }
@@ -278,8 +287,8 @@ fn fold_containers(series: Vec<Series>, containers: &[String], len: usize) -> Ve
         }
         let sum = rest.get_or_insert_with(|| Series {
             name: "Übrige".to_owned(),
-            color: 0,
             points: vec![None; len],
+            ..Series::default()
         });
         for (total, value) in sum.points.iter_mut().zip(s.points) {
             if let Some(value) = value {
@@ -337,8 +346,8 @@ mod tests {
     fn container_zusammenfassen() {
         let s = |name: &str, v| Series {
             name: name.into(),
-            color: 0,
             points: vec![v, None],
+            ..Series::default()
         };
         let out = fold_containers(
             vec![

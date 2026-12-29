@@ -9,6 +9,9 @@
 #   legend     Beschriftung, {{name}} setzt das Label "name" ein (optional)
 #   color      Farbe der Kurve bei chart und stat: blue, orange, teal, yellow, pink, green, violet,
 #              red, gray (optional). Liefert die Abfrage mehrere Kurven, wird sie ignoriert
+#   colors     Farben nach Beschriftung, wenn eine Abfrage mehrere Kurven liefert:
+#              colors = { "Pi-hole" = "red" }. Alle Farben sind auch in der Oberflaeche
+#              ueber das Kreis-Symbol am Panel aenderbar
 #   queries    statt query/legend/color, wenn mehrere Abfragen in ein Panel sollen
 #   unit       short, percent, celsius, bytes, bytes_per_sec, bits_per_sec, seconds, hertz, per_sec
 #   decimals   feste Nachkommastellen (optional)

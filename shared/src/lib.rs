@@ -41,6 +41,63 @@ pub struct Rename {
     pub new: String,
 }
 
+/// Farbe einer Kurve aendern, None waehlt sie wieder automatisch
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Recolor {
+    pub row: usize,
+    pub index: usize,
+    /// Titel des Panels, schuetzt wie `old` bei Rename
+    pub title: String,
+    pub query: usize,
+    pub series: String,
+    pub color: Option<Color>,
+}
+
+/// Farbplaetze der Oberflaeche, die Werte fuer Hell und Dunkel stehen in style.css
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Color {
+    Gray,
+    Blue,
+    Orange,
+    Teal,
+    Yellow,
+    Pink,
+    Green,
+    Violet,
+    Red,
+}
+
+impl Color {
+    /// Mit deutschem Namen, in der Reihenfolge der automatischen Vergabe
+    pub const ALL: [(Self, &str); 9] = [
+        (Self::Blue, "Blau"),
+        (Self::Orange, "Orange"),
+        (Self::Teal, "Türkis"),
+        (Self::Yellow, "Gelb"),
+        (Self::Pink, "Pink"),
+        (Self::Green, "Grün"),
+        (Self::Violet, "Violett"),
+        (Self::Red, "Rot"),
+        (Self::Gray, "Grau"),
+    ];
+
+    /// Schreibweise in dashboards.toml
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Gray => "gray",
+            Self::Blue => "blue",
+            Self::Orange => "orange",
+            Self::Teal => "teal",
+            Self::Yellow => "yellow",
+            Self::Pink => "pink",
+            Self::Green => "green",
+            Self::Violet => "violet",
+            Self::Red => "red",
+        }
+    }
+}
+
 /// Ein Dashboard samt Messwerten
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Board {
@@ -82,6 +139,7 @@ pub struct Panel {
     /// Ab welchem Wert welche Stufe gilt, aufsteigend. Leer = keine Bewertung
     pub steps: Vec<(f64, Level)>,
     pub stacked: bool,
+    pub by_container: bool,
     pub data: Data,
 }
 
@@ -140,6 +198,10 @@ pub struct Series {
     pub name: String,
     /// Farbplatz 1-8, 0 = grau
     pub color: u8,
+    /// Aus welcher Abfrage des Panels
+    pub query: usize,
+    /// Farbe in dashboards.toml festgelegt, nicht automatisch
+    pub fixed: bool,
     pub points: Vec<Option<f64>>,
 }
 
