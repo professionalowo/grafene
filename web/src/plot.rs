@@ -5,7 +5,7 @@ use std::{fmt::Write, rc::Rc};
 use wasm_bindgen::{JsCast, prelude::Closure};
 
 /// x und y laufen von 0 bis 1, y nach unten. `floor` ist der untere Rand der Flaeche
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
     pub x: f32,
     pub y: f32,
@@ -358,6 +358,24 @@ fn resolve(canvas: &web_sys::HtmlCanvasElement, color: Color) -> [f32; 3] {
     parse_rgb(&text.unwrap_or_default())
 }
 
+#[cfg(target_arch = "wasm32")]
+fn create_surface(
+    instance: &wgpu::Instance,
+    canvas: &web_sys::HtmlCanvasElement,
+) -> Option<wgpu::Surface<'static>> {
+    let target = wgpu::SurfaceTarget::Canvas(canvas.clone());
+    instance.create_surface(target).ok()
+}
+
+/// Zeichenflaechen gibt es nur im Browser. So laufen die Tests auch ohne
+#[cfg(not(target_arch = "wasm32"))]
+fn create_surface(
+    _: &wgpu::Instance,
+    _: &web_sys::HtmlCanvasElement,
+) -> Option<wgpu::Surface<'static>> {
+    None
+}
+
 /// Passt die Aufloesung an und zeichnet. Die Zeichenflaeche entsteht beim ersten Mal
 fn paint(
     gpu: &Gpu,
@@ -378,8 +396,7 @@ fn paint(
     canvas.set_width(width);
     canvas.set_height(height);
     if surface.is_none() {
-        let target = wgpu::SurfaceTarget::Canvas(canvas.clone());
-        *surface = gpu.instance.create_surface(target).ok();
+        *surface = create_surface(&gpu.instance, canvas);
     }
     if let Some(surface) = surface {
         let size = Size {
@@ -501,5 +518,102 @@ fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
         .collect_view();
     view! {
         <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">{paths}</svg>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: Size = Size {
+        width: 100.0,
+        height: 100.0,
+    };
+
+    /// Waagrechte Kurve ueber die ganze Breite, die Flaeche reicht bis `floor`
+    fn flat(y: f32, floor: f32, fill: f32) -> Curve {
+        let point = |x| Point { x, y, floor };
+        Curve {
+            color: Color::Blue,
+            fill,
+            runs: Box::from([Box::from([point(0.0), point(0.5), point(1.0)])]),
+        }
+    }
+
+    fn at(x: f32, y: f32) -> Position {
+        Position { x, y }
+    }
+
+    #[test]
+    fn linie_treffen() {
+        let curves = [flat(0.2, 1.0, 0.0), flat(0.3, 1.0, 0.0)];
+        assert_eq!(hit(&curves, at(50.0, 22.0), SIZE), Some(0));
+        assert_eq!(hit(&curves, at(50.0, 28.0), SIZE), Some(1));
+        // Bis 8 Pixel daneben zaehlt noch
+        assert_eq!(hit(&curves, at(50.0, 38.0), SIZE), Some(1));
+        assert_eq!(hit(&curves, at(50.0, 39.0), SIZE), None);
+        // Bei Gleichstand gewinnt die obere
+        let same = [flat(0.2, 1.0, 0.0), flat(0.2, 1.0, 0.0)];
+        assert_eq!(hit(&same, at(50.0, 20.0), SIZE), Some(1));
+        assert_eq!(hit(&[], at(50.0, 20.0), SIZE), None);
+    }
+
+    #[test]
+    fn flaeche_treffen() {
+        // Gestapelt: die zweite Kurve liegt auf der ersten
+        let curves = [flat(0.6, 1.0, 0.35), flat(0.2, 0.6, 0.35)];
+        assert_eq!(hit(&curves, at(25.0, 80.0), SIZE), Some(0));
+        assert_eq!(hit(&curves, at(25.0, 40.0), SIZE), Some(1));
+        assert_eq!(hit(&curves, at(25.0, 5.0), SIZE), None);
+        // Nah an der Linie zaehlt sie, auch wenn die Stelle in der anderen Flaeche liegt
+        assert_eq!(hit(&curves, at(25.0, 57.0), SIZE), Some(0));
+    }
+
+    #[test]
+    fn einzelner_punkt() {
+        let point = Point {
+            x: 0.5,
+            y: 0.5,
+            floor: 1.0,
+        };
+        let curve = Curve {
+            runs: Box::from([Box::from([point])]),
+            ..flat(0.0, 1.0, 0.0)
+        };
+        assert!(curve.pairs().eq([(&point, &point)]));
+        assert_eq!(hit(&[curve], at(53.0, 50.0), SIZE), Some(0));
+    }
+
+    #[test]
+    fn stuecke_fuer_den_shader() {
+        let curves = [flat(0.0, 1.0, 0.5)];
+        let out = instances(&curves, SIZE, 1.0, 3.0, |_| [1.0, 0.5, 0.0]);
+        // Zwei Stuecke, erst als Flaeche, dann als Linie
+        let radius: Vec<_> = out.iter().map(|i| i.radius).collect();
+        assert_eq!(radius, [0.0, 0.0, 1.5, 1.5]);
+        // Der Rand bleibt frei
+        assert_eq!(out[0].ends, [PAD, PAD, 50.0, PAD]);
+        assert_eq!(out[1].floors, [100.0 - PAD; 2]);
+        assert_eq!(out[0].color, [0.5, 0.25, 0.0, 0.5]);
+        assert_eq!(out[2].color, [1.0, 0.5, 0.0, 1.0]);
+        // Ohne Flaeche nur die Linie
+        let line = instances(&[flat(0.0, 1.0, 0.0)], SIZE, 1.0, 3.0, |_| [0.0; 3]);
+        assert_eq!(line.len(), 2);
+    }
+
+    #[test]
+    fn farbe_lesen() {
+        assert_eq!(parse_rgb("rgb(255, 0, 51)"), [1.0, 0.0, 0.2]);
+        assert_eq!(parse_rgb("rgba(255, 0, 51, 0.5)"), [1.0, 0.0, 0.2]);
+        // Unlesbar wird Grau
+        assert_eq!(parse_rgb(""), [128.0 / 255.0; 3]);
+    }
+
+    #[test]
+    fn svg_pfad() {
+        let mut path = String::new();
+        let points = [at(0.0, 0.5), at(0.5, 0.25), at(1.0, 1.0)];
+        line(&mut path, Command::Move, points.into_iter());
+        assert_eq!(path, "M0.0 500.0L500.0 250.0L1000.0 1000.0");
     }
 }

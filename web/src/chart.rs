@@ -422,3 +422,71 @@ pub fn Table(panel: Panel, grid: Grid) -> impl IntoView {
         </div>
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GRID: Grid = Grid {
+        start: 0,
+        step: 60,
+        len: 3,
+    };
+
+    fn series<const N: usize>(points: [Option<f32>; N]) -> Series {
+        Series {
+            points: Box::from(points),
+            ..Series::default()
+        }
+    }
+
+    /// Hoehe und Unterkante aller Punkte, nach Stuecken getrennt
+    fn heights(curve: &Curve) -> Vec<Vec<(f32, f32)>> {
+        let run = |run: &[Point]| run.iter().map(|p| (p.y, p.floor)).collect();
+        curve.runs.iter().map(|r| run(r)).collect()
+    }
+
+    #[test]
+    fn luecken() {
+        // 5 - 1 = 4 Minuten wird verbunden, 10 - 5 = 5 Minuten nicht
+        assert_eq!(
+            *runs([0, 1, 5, 10].into_iter(), 60),
+            [vec![0, 1, 5], vec![10]]
+        );
+        // Bei grossem Abstand zaehlen nur direkte Nachbarn als verbunden
+        assert_eq!(*runs([0, 1, 3].into_iter(), 3600), [vec![0, 1], vec![3]]);
+        assert!(runs([].into_iter(), 60).is_empty());
+    }
+
+    #[test]
+    fn waagrechte_stelle() {
+        assert_eq!([0, 1, 2].map(|i| x(i, 3)), [0.0, 0.5, 1.0]);
+        assert_eq!(x(0, 1), 0.0);
+    }
+
+    #[test]
+    fn einzelne_kurven() {
+        let all = [
+            series([Some(1.0), Some(2.0), Some(3.0)]),
+            series([None, Some(5.0), None]),
+        ];
+        let out = curves(&all, GRID, false, |v| v);
+        assert_eq!(heights(&out[0]), [[(1.0, 1.0), (2.0, 1.0), (3.0, 1.0)]]);
+        assert_eq!(heights(&out[1]), [[(5.0, 1.0)]]);
+        // Nur eine Kurve allein bekommt eine Flaeche
+        assert_eq!(out[0].fill, 0.0);
+        assert!(curves(&all[..1], GRID, false, |v| v)[0].fill > 0.0);
+    }
+
+    #[test]
+    fn gestapelte_kurven() {
+        let all = [
+            series([Some(1.0), Some(2.0), None]),
+            series([Some(10.0), None, None]),
+        ];
+        let out = curves(&all, GRID, true, |v| v);
+        assert_eq!(heights(&out[0]), [[(1.0, 0.0), (2.0, 0.0)]]);
+        // Steht auf der ersten. Ein fehlender Wert zaehlt als 0, solange eine andere einen hat
+        assert_eq!(heights(&out[1]), [[(11.0, 1.0), (2.0, 2.0)]]);
+    }
+}
