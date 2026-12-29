@@ -12,6 +12,33 @@ pub struct Page {
 }
 
 impl Page {
+    /// Schickt eine Aenderung an der dashboards.toml. Danach `refresh`, das verwirft auch eine
+    /// laufende Abfrage mit dem alten Stand
+    pub async fn save(self, url: &str, change: &impl serde::Serialize) -> Result<(), String> {
+        let result = match Request::put(url).json(change) {
+            Ok(request) => request.send().await,
+            Err(e) => Err(e),
+        };
+        match result {
+            Ok(r) if r.status() == 204 => Ok(()),
+            Ok(r) if r.status() == 401 => {
+                self.view.set(View::Login);
+                Err("Bitte neu anmelden".to_owned())
+            }
+            Ok(r) if r.status() == 409 => Err(r
+                .text()
+                .await
+                .unwrap_or_else(|_| "Nicht gespeichert".to_owned())),
+            Ok(r) => Err(format!("Server antwortet mit Fehler {}", r.status())),
+            Err(_) => Err("Server nicht erreichbar".to_owned()),
+        }
+    }
+
+    pub fn editable(self) -> Memo<bool> {
+        let board = self.board;
+        Memo::new(move |_| board.with(|b| b.as_ref().is_some_and(|b| b.editable)))
+    }
+
     /// Das angezeigte Dashboard
     pub fn uid(self) -> Signal<String> {
         let board = self.board;
@@ -32,12 +59,7 @@ pub fn Title(
     saved: Callback<String>,
     children: ChildrenFn,
 ) -> impl IntoView {
-    let Page {
-        board,
-        refresh,
-        view,
-    } = page;
-    let editable = Memo::new(move |_| board.with(|b| b.as_ref().is_some_and(|b| b.editable)));
+    let editable = page.editable();
     // Beim Bearbeiten: der Name, mit dem angefangen wurde
     let editing = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
@@ -69,25 +91,18 @@ pub fn Title(
         busy.set(true);
         spawn_local(async move {
             let change = Rename { target, old, new };
-            let result = match Request::put(&format!("/api/board/{uid}/title")).json(&change) {
-                Ok(request) => request.send().await,
-                Err(e) => Err(e),
-            };
+            let result = page.save(&format!("/api/board/{uid}/title"), &change).await;
             // Waehrenddessen kann das Dashboard gewechselt worden sein
             if busy.try_set(false).is_some() {
                 return;
             }
             match result {
-                Ok(r) if r.status() == 204 => {
+                Ok(()) => {
                     saved.run(change.new);
                     close();
-                    // Verwirft auch eine laufende Abfrage, die noch den alten Namen haette
-                    refresh.run(());
+                    page.refresh.run(());
                 }
-                Ok(r) if r.status() == 401 => view.set(View::Login),
-                Ok(r) if r.status() == 409 => error.set(r.text().await.ok()),
-                Ok(r) => error.set(Some(format!("Server antwortet mit Fehler {}", r.status()))),
-                Err(_) => error.set(Some("Server nicht erreichbar".to_owned())),
+                Err(e) => error.set(Some(e)),
             }
         });
     };

@@ -1,5 +1,6 @@
 use crate::{
     chart::{Chart, Sparkline, Table},
+    colors::ColorMenu,
     title::{Page, Title},
 };
 use grafene_shared::{Kind, Level, Panel, Target, format::format};
@@ -62,6 +63,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
                 <Title page uid=page.uid() target=Target::Panel { row, index } title saved>
                     <h3>{title}</h3>
                 </Title>
+                {matches!(head.kind, Kind::Chart | Kind::Stat).then(|| view! { <ColorMenu page row index panel /> })}
                 {(!head.desc.is_empty()).then(|| view! {
                     <span class="info" tabindex="0">"ⓘ"<span role="note">{head.desc}</span></span>
                 })}

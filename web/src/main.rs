@@ -1,4 +1,5 @@
 mod chart;
+mod colors;
 mod panel;
 mod title;
 
