@@ -3,6 +3,7 @@ use grafene_shared::{Color, Kind, Level, Recolor, Rename, Target, Unit};
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
+    io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -189,7 +190,7 @@ fn parse(text: &str) -> Result<Boards, String> {
         {
             return Err(format!("uid \"{uid}\": nur a-z, 0-9, - und _ erlaubt"));
         }
-        if !uids.insert(uid.clone()) {
+        if !uids.insert(uid.as_str()) {
             return Err(format!("uid \"{uid}\" ist doppelt"));
         }
         for panel in board.rows.iter_mut().flat_map(|r| &mut r.panels) {
@@ -345,10 +346,13 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     // Bei einem Symlink das Ziel ersetzen, nicht den Link
     let path = path.canonicalize()?;
     let temp = path.with_extension("toml.neu");
-    let result = std::fs::write(&temp, text)
-        .and_then(|()| std::fs::set_permissions(&temp, std::fs::metadata(&path)?.permissions()))
-        .and_then(|()| std::fs::File::options().write(true).open(&temp)?.sync_all())
-        .and_then(|()| std::fs::rename(&temp, &path));
+    let write = || {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.set_permissions(std::fs::metadata(&path)?.permissions())?;
+        file.sync_all()
+    };
+    let result = write().and_then(|()| std::fs::rename(&temp, &path));
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
     }

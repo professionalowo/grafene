@@ -11,6 +11,7 @@ use axum::{
 use grafene_shared::Login;
 use std::{
     collections::HashMap,
+    fmt::Write,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -44,9 +45,12 @@ impl Auth {
     }
 
     fn create(&self) -> Result<String, getrandom::Error> {
-        let mut bytes = [0u8; 32];
+        let mut bytes = [0; 32];
         getrandom::fill(&mut bytes)?;
-        let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let mut token = String::with_capacity(2 * bytes.len());
+        for b in bytes {
+            let _ = write!(token, "{b:02x}");
+        }
         let now = Instant::now();
         let mut sessions = self.sessions();
         sessions.retain(|_, expires| *expires > now);
@@ -132,6 +136,7 @@ mod tests {
         assert!(auth.check("geheim"));
         assert!(!auth.check("geheim2") && !auth.check("") && !auth.check("Geheim"));
         let token = auth.create().unwrap();
+        assert_eq!(token.len(), 64);
         assert!(auth.valid(&token) && !auth.valid("") && !auth.valid("abc"));
         auth.sessions().insert("alt".into(), Instant::now());
         assert!(!auth.valid("alt"));
