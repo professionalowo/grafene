@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Gebaut wird immer auf der eigenen Architektur, nur das Ergebnis ist fuer --platform
-FROM --platform=$BUILDPLATFORM rust:1.100-alpine AS base
+FROM --platform=$BUILDPLATFORM rust:1.101-alpine AS base
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 
