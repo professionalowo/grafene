@@ -34,6 +34,24 @@ pub struct Size<T = f32> {
     pub height: T,
 }
 
+impl Point {
+    /// Stelle auf der Linie
+    const fn top(&self) -> Position {
+        Position {
+            x: self.x,
+            y: self.y,
+        }
+    }
+
+    /// Stelle darunter, an der die Flaeche endet
+    const fn bottom(&self) -> Position {
+        Position {
+            x: self.x,
+            y: self.floor,
+        }
+    }
+}
+
 /// Wert zwischen `from` und `to`, `share` laeuft von 0 bis 1
 const fn mix(from: f32, to: f32, share: f32) -> f32 {
     from + (to - from) * share
@@ -467,7 +485,7 @@ fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
             let (mut stroke, mut area) = (String::new(), String::new());
             for run in &curve.runs {
                 let start = stroke.len();
-                let upper = run.iter().map(|p| Position { x: p.x, y: p.y });
+                let upper = run.iter().map(Point::top);
                 line(&mut stroke, Command::Move, upper);
                 if run.len() == 1 {
                     // Strich der Laenge 0 ergibt einen Punkt
@@ -475,7 +493,7 @@ fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
                 } else if curve.fill > 0.0 {
                     // Oben hin wie die Linie, unten zurueck
                     area.push_str(&stroke[start..]);
-                    let lower = run.iter().rev().map(|p| Position { x: p.x, y: p.floor });
+                    let lower = run.iter().rev().map(Point::bottom);
                     line(&mut area, Command::Line, lower);
                     area.push('Z');
                 }
