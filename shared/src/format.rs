@@ -1,4 +1,3 @@
-//! Zahlen in deutscher Schreibweise und runde Achsenwerte.
 use crate::Unit;
 
 fn number(value: f64, decimals: usize, trim: bool) -> String {
@@ -35,7 +34,6 @@ fn scaled(value: f64, base: f64, units: &[&'static str]) -> (f64, &'static str) 
     (v, units[i])
 }
 
-/// Wert mit Einheit. Ohne feste Nachkommastellen etwa drei signifikante Ziffern
 pub fn format(value: f64, unit: Unit, decimals: Option<u8>) -> String {
     let (v, suffix) = match unit {
         Unit::Short => (value, ""),
@@ -76,7 +74,6 @@ pub fn format(value: f64, unit: Unit, decimals: Option<u8>) -> String {
     }
 }
 
-/// Runde Achsenwerte. Nicht vorgegebene Grenzen werden auf den naechsten runden Wert erweitert
 pub fn ticks(data: (f64, f64), min: Option<f64>, max: Option<f64>, unit: Unit) -> Box<[f64]> {
     let lo = min.unwrap_or(data.0);
     let mut hi = max.unwrap_or(data.1);
@@ -106,7 +103,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zahlen() {
+    fn numbers() {
         assert_eq!(format(123456.0, Unit::Short, Some(1)), "123.456");
         assert_eq!(format(1000.0, Unit::Short, None), "1.000");
         assert_eq!(format(0.0, Unit::Short, Some(1)), "0");
@@ -121,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn achse() {
+    fn axis_ticks() {
         assert_eq!(
             *ticks((0.0, 87.0), Some(0.0), None, Unit::Short),
             [0.0, 25.0, 50.0, 75.0, 100.0]

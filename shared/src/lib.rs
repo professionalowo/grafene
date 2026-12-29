@@ -1,10 +1,8 @@
-//! Typen, die Server und Browser gemeinsam benutzen.
 pub mod format;
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::sync::Arc;
 
-/// Auswaehlbare Zeitraeume: Sekunden und Beschriftung
 pub const RANGES: [(u32, &str); 5] = [
     (3_600, "1h"),
     (21_600, "6h"),
@@ -14,7 +12,7 @@ pub const RANGES: [(u32, &str); 5] = [
 ];
 pub const DEFAULT_RANGE: u32 = 21_600;
 
-/// Bei Diagrammen in Pixeln, bei Panels in Rasterfeldern
+/// Pixels for charts, grid cells for panels
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size<T = f32> {
     pub width: T,
@@ -32,7 +30,6 @@ pub struct BoardInfo {
     pub title: Arc<str>,
 }
 
-/// Was umbenannt wird, gezaehlt ab 0 in der Reihenfolge der Datei
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
@@ -41,7 +38,7 @@ pub enum Target {
     Panel { row: usize, index: usize },
 }
 
-/// Umbenennen. `old` schuetzt davor, nach einer Aenderung an der Datei das Falsche zu treffen
+/// `old` must match the current title, so a stale page cannot rename the wrong entry
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rename {
     pub target: Target,
@@ -49,19 +46,19 @@ pub struct Rename {
     pub new: String,
 }
 
-/// Farbe einer Kurve aendern, None waehlt sie wieder automatisch
+/// A `color` of `None` goes back to automatic assignment
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Recolor {
     pub row: usize,
     pub index: usize,
-    /// Titel des Panels, schuetzt wie `old` bei Rename
+    /// Must match the current title, like `Rename::old`
     pub title: String,
     pub query: usize,
     pub series: String,
     pub color: Option<Color>,
 }
 
-/// Farbplaetze der Oberflaeche, die Werte fuer Hell und Dunkel stehen in style.css
+/// The variant order is the slot number in style.css
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Color {
@@ -78,7 +75,7 @@ pub enum Color {
 }
 
 impl Color {
-    /// Mit deutschem Namen, in der Reihenfolge der automatischen Vergabe
+    /// In the order of automatic assignment
     pub const ALL: [(Self, &str); 9] = [
         (Self::Blue, "Blau"),
         (Self::Orange, "Orange"),
@@ -91,18 +88,15 @@ impl Color {
         (Self::Gray, "Grau"),
     ];
 
-    /// Farben der automatischen Vergabe, Grau bleibt fuer den Rest
     pub fn auto() -> impl Iterator<Item = Self> {
         let colors = Self::ALL.into_iter().map(|(color, _)| color);
         colors.filter(|color| *color != Self::Gray)
     }
 
-    /// Verweis auf den Farbplatz in style.css
     pub fn css(self) -> String {
         format!("var(--c{})", self as u8)
     }
 
-    /// Schreibweise in dashboards.toml
     pub const fn name(self) -> &'static str {
         match self {
             Self::Gray => "gray",
@@ -118,19 +112,17 @@ impl Color {
     }
 }
 
-/// Ein Dashboard samt Messwerten
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Board {
     pub uid: Arc<str>,
     pub grid: Grid,
     pub rows: Box<[Row]>,
-    /// Gesetzt, wenn dashboards.toml fehlerhaft ist und der letzte gueltige Stand gezeigt wird
+    /// While this is set, the board shows the last valid state
     pub config_error: Option<String>,
-    /// Ob Aenderungen gespeichert werden koennen, bei den eingebauten Dashboards nicht
     pub editable: bool,
 }
 
-/// Gemeinsame Zeitachse aller Verlaeufe: Punkt i liegt bei `start + i * step` (Unix-Sekunden)
+/// Point `i` is at `start + i * step` in Unix seconds
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Grid {
     pub start: i64,
@@ -139,7 +131,6 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// Zeitpunkt des letzten Punkts
     pub const fn end(self) -> i64 {
         self.start + (self.len as i64 - 1) * self.step
     }
@@ -148,7 +139,6 @@ impl Grid {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub title: Arc<str>,
-    /// Arc: Im Browser zeigen mehrere Teile der Seite dasselbe Panel, ohne die Messwerte zu kopieren
     pub panels: Box<[Arc<Panel>]>,
 }
 
@@ -157,13 +147,13 @@ pub struct Panel {
     pub kind: Kind,
     pub title: Arc<str>,
     pub desc: Arc<str>,
-    /// Breite in 24steln, Hoehe in Rastereinheiten (wie bei Grafana)
+    /// Width in 24ths of the page, height in grid units
     pub size: Size<u8>,
     pub unit: Unit,
     pub decimals: Option<u8>,
     pub min: Option<f64>,
     pub max: Option<f64>,
-    /// Ab welchem Wert welche Stufe gilt, aufsteigend. Leer = keine Bewertung
+    /// Ascending, empty means no rating
     pub steps: Box<[Step]>,
     pub stacked: bool,
     pub by_container: bool,
@@ -183,7 +173,7 @@ impl Panel {
 pub enum Kind {
     #[default]
     Stat,
-    /// Wie Stat, zeigt aber OK/AUS statt der Zahl
+    /// Like `Stat`, but shows up or down instead of the number
     State,
     Gauge,
     Bars,
@@ -212,7 +202,6 @@ pub enum Level {
     Critical,
 }
 
-/// Ab `from` gilt `level`
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Step {
     pub from: f64,
@@ -225,7 +214,6 @@ impl Step {
     }
 }
 
-/// Aktueller Wert einer Kurve
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     pub name: String,
@@ -243,16 +231,15 @@ pub struct Data {
 pub struct Series {
     pub name: String,
     pub color: Color,
-    /// Aus welcher Abfrage des Panels
+    /// Index into the queries of the panel
     pub query: usize,
-    /// Farbe in dashboards.toml festgelegt, nicht automatisch
+    /// The color is set in dashboards.toml, not assigned
     pub fixed: bool,
-    /// f32 reicht zum Zeichnen. Im JSON stehen nur die ersten Ziffern, siehe `round`
     #[serde(serialize_with = "rounded")]
     pub points: Box<[Option<f32>]>,
 }
 
-/// Rundet auf 5 gueltige Ziffern. Angezeigt werden etwa 3, der Rest macht nur die Antwort groesser
+/// Keeps 5 significant digits
 fn round(value: f32) -> f32 {
     if value == 0.0 {
         return value;
@@ -267,7 +254,6 @@ fn rounded<S: Serializer>(points: &[Option<f32>], serializer: S) -> Result<S::Ok
 }
 
 impl Series {
-    /// Wert an Punkt `i`, None bei einer Luecke. Gerechnet wird mit f64
     pub fn value(&self, i: usize) -> Option<f64> {
         self.points.get(i).copied().flatten().map(f64::from)
     }
@@ -278,7 +264,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stufen() {
+    fn levels() {
         let p = Panel {
             steps: Box::from([
                 Step::new(f64::MIN, Level::Good),
@@ -294,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn gerundete_punkte() {
+    fn rounds_points() {
         for (value, short) in [
             (0.0, 0.0),
             (12.345678, 12.346),
@@ -305,7 +291,6 @@ mod tests {
         ] {
             assert_eq!(round(value), short);
         }
-        // Auch die groessten und kleinsten Werte bleiben gueltig
         assert!(round(f32::MAX).is_finite() && round(f32::from_bits(1)) > 0.0);
 
         let series = Series {
