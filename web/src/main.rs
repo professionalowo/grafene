@@ -6,7 +6,7 @@ mod title;
 
 use gloo_net::http::{Request, Response};
 use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, Login, RANGES, Target};
-use leptos::{ev, prelude::*, task::spawn_local};
+use leptos::{ev, html, prelude::*, task::spawn_local};
 use std::time::Duration;
 use title::{Page, Title, hint, open_menu};
 use wasm_bindgen::{JsCast, prelude::Closure};
@@ -238,6 +238,25 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
             }
         });
     });
+    // Am Handy laesst sich die Navigation seitlich schieben, das offene Dashboard in die Mitte holen
+    let nav = NodeRef::<html::Nav>::new();
+    Effect::new(move || {
+        selected.track();
+        boards.track();
+        request_animation_frame(move || {
+            let Some(nav) = nav.try_get_untracked().flatten() else {
+                return;
+            };
+            if let Ok(Some(link)) = nav.query_selector("[aria-current]") {
+                let (link, view) = (
+                    link.get_bounding_client_rect(),
+                    nav.get_bounding_client_rect(),
+                );
+                let offset = link.left() + link.width() / 2.0 - view.left() - view.width() / 2.0;
+                nav.set_scroll_left(nav.scroll_left() + offset as i32);
+            }
+        });
+    });
     let on_hash = window_event_listener(ev::hashchange, move |_| {
         selected.set(current());
         window().scroll_to_with_x_and_y(0.0, 0.0);
@@ -324,7 +343,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
 
     view! {
         <header>
-            <nav>
+            <nav node_ref=nav>
                 {move || boards.get().into_iter().enumerate().map(|(i, b)| {
                     let href = format!("#{}", b.uid);
                     if selected.with(|s| s.as_ref() != Some(&b.uid)) {
