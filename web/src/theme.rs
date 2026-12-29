@@ -43,7 +43,7 @@ pub fn watch_theme() -> Dark {
     Dark(dark)
 }
 
-/// Folgt dem System, bis man ihn umlegt. start.js stellt die Wahl beim Laden wieder her
+/// Folgt dem System, bis man ihn umlegt. theme.js stellt die Wahl beim Laden wieder her
 #[component]
 pub fn ThemeSwitch() -> impl IntoView {
     let dark = expect_context::<Dark>().0;
