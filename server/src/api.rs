@@ -27,23 +27,29 @@ pub struct App {
     pub prometheus: prom::Prometheus,
 }
 
+/// Neue Adressen brauchen von selbst eine Anmeldung, Ausnahmen stehen in `auth::PUBLIC`
+fn routes() -> Router<App> {
+    Router::new()
+        .route("/api/boards", get(list))
+        .route("/api/board/{uid}", get(board))
+        .route("/api/board/{uid}/title", put(rename))
+        .route("/api/board/{uid}/color", put(recolor))
+        .route("/api/login", post(auth::login))
+        .route("/api/logout", post(auth::logout))
+        .route("/healthz", get(|| async { "ok" }))
+}
+
 /// `web_dir` ist der Ordner mit dem gebauten Frontend
 pub fn router(app: App, web_dir: &std::path::Path) -> Router {
     let header = |name: HeaderName, value| {
         SetResponseHeaderLayer::overriding(name, HeaderValue::from_static(value))
     };
-    let api = Router::new()
-        .route("/api/boards", get(list))
-        .route("/api/board/{uid}", get(board))
-        .route("/api/board/{uid}/title", put(rename))
-        .route("/api/board/{uid}/color", put(recolor))
-        .route_layer(middleware::from_fn_with_state(app.clone(), auth::require))
-        .route("/api/login", post(auth::login))
-        .route("/api/logout", post(auth::logout))
-        .route("/healthz", get(|| async { "ok" }))
+    let api = routes()
+        .layer(middleware::from_fn_with_state(app.clone(), auth::require))
         // Stufe 1 braucht rund ein Siebtel der Rechenzeit und wird nur wenig groesser
         .layer(CompressionLayer::new().quality(CompressionLevel::Fastest))
         .layer(header(header::CACHE_CONTROL, "no-store"));
+    // Die Webseite selbst ist offen, sonst gaebe es kein Anmeldeformular
     let files = Router::new()
         .fallback_service(ServeDir::new(web_dir).precompressed_gzip())
         // Browser fragen immer nach, ob sich etwas geaendert hat (304)

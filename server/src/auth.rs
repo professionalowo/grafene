@@ -18,6 +18,8 @@ use std::{
 use subtle::ConstantTimeEq;
 
 const COOKIE: &str = "grafene_session";
+/// Nur diese Adressen gehen ohne Anmeldung. Alles andere in `api::routes` ist gesperrt
+const PUBLIC: [&str; 3] = ["/healthz", "/api/login", "/api/logout"];
 const LIFETIME: Duration = Duration::from_secs(7 * 24 * 3600);
 
 pub struct Auth {
@@ -119,7 +121,8 @@ pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Response {
 }
 
 pub async fn require(State(app): State<App>, request: Request, next: Next) -> Response {
-    if token(request.headers()).is_some_and(|t| app.auth.valid(t)) {
+    let public = PUBLIC.contains(&request.uri().path());
+    if public || token(request.headers()).is_some_and(|t| app.auth.valid(t)) {
         next.run(request).await
     } else {
         StatusCode::UNAUTHORIZED.into_response()
