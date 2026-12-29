@@ -4,5 +4,5 @@
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f9f9f9",
-  "icons": [{ "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }]
+  "icons": [{ "src": "/icon-512.webp", "sizes": "512x512", "type": "image/webp", "purpose": "any maskable" }]
 }
