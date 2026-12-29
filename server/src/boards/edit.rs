@@ -104,7 +104,7 @@ fn swap_containers(
 ) -> Result<(), EditError> {
     let from = containers
         .iter()
-        .position(|c| c.name() == change.series)
+        .position(|c| *c.name() == *change.series)
         .ok_or_else(|| {
             EditError::Invalid(
                 "Nur Container aus der Liste containers haben eine eigene Farbe".into(),

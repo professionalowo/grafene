@@ -74,21 +74,26 @@ pub fn is_touch(event: &web_sys::MouseEvent) -> bool {
 }
 
 /// An empty selection shows all. `several` adds or removes `name`, otherwise only `name` stays
-fn toggle(mut shown: Vec<String>, names: &[String], name: &str, several: bool) -> Vec<String> {
+fn toggle(
+    mut shown: Vec<Arc<str>>,
+    names: &[Arc<str>],
+    name: &str,
+    several: bool,
+) -> Vec<Arc<str>> {
     if !several {
-        return if shown == [name] {
+        return if matches!(&*shown, [only] if **only == *name) {
             vec![]
         } else {
-            vec![name.to_owned()]
+            vec![name.into()]
         };
     }
     if shown.is_empty() {
         shown = names.to_vec();
     }
-    if shown.iter().any(|n| n == name) {
-        shown.retain(|n| n != name);
+    if shown.iter().any(|n| **n == *name) {
+        shown.retain(|n| **n != *name);
     } else {
-        shown.push(name.to_owned());
+        shown.push(name.into());
     }
     if names.iter().all(|n| shown.contains(n)) {
         shown.clear();
@@ -144,7 +149,7 @@ struct Shown {
 }
 
 impl Shown {
-    fn new(panel: Arc<Panel>, names: &[String]) -> Self {
+    fn new(panel: Arc<Panel>, names: &[Arc<str>]) -> Self {
         let all = panel.data.series.iter().enumerate();
         let places = all
             .filter(|(_, s)| names.is_empty() || names.contains(&s.name))
@@ -165,7 +170,7 @@ pub fn Chart(
     panel: Arc<Panel>,
     grid: Grid,
     hover: RwSignal<Option<usize>>,
-    only: RwSignal<Vec<String>>,
+    only: RwSignal<Vec<Arc<str>>>,
 ) -> impl IntoView {
     let names: Vec<_> = panel.data.series.iter().map(|s| s.name.clone()).collect();
     let names = StoredValue::new(names);
@@ -175,12 +180,12 @@ pub fn Chart(
         names.with_value(|names| shown.retain(|n| names.contains(n)));
         shown
     });
-    let click = move |name: &String, several: bool| {
+    let click = move |name: &str, several: bool| {
         let shown = shown.get_untracked();
         only.set(names.with_value(|names| toggle(shown, names, name, several)));
     };
     let choose = (panel.data.series.len() > 1)
-        .then(|| Callback::new(move |(name, several): (String, bool)| click(&name, several)));
+        .then(|| Callback::new(move |(name, several): (Arc<str>, bool)| click(&name, several)));
     let legend = (panel.data.series.len() > 1).then(|| {
         let items = panel.data.series.iter().map(|s| {
             let current = s
@@ -223,7 +228,7 @@ fn Lines(
     lines: Shown,
     grid: Grid,
     hover: RwSignal<Option<usize>>,
-    choose: Option<Callback<(String, bool)>>,
+    choose: Option<Callback<(Arc<str>, bool)>>,
 ) -> impl IntoView {
     let Panel {
         title,
@@ -242,7 +247,7 @@ fn Lines(
     curves.reverse();
     let curves = StoredValue::new(curves);
     let names: Vec<_> = series.iter().rev().map(|s| s.name.clone()).collect();
-    let near = RwSignal::new(None::<String>);
+    let near = RwSignal::new(None::<Arc<str>>);
     let find = move |e: &web_sys::MouseEvent| {
         choose?;
         // A tap reads values, selecting works through the legend
@@ -304,12 +309,9 @@ fn Lines(
             .into_iter()
             .map(|Entry { value, series }| {
                 let name = series.name.clone();
-                let marked = {
-                    let name = name.clone();
-                    move || near.with(|near| near.as_ref() == Some(&name))
-                };
+                let marked = move || near.with(|near| near.as_ref() == Some(&name));
                 view! {
-                    <span class="key" class:near=marked>{swatch(series.color, false)}{name}</span>
+                    <span class="key" class:near=marked>{swatch(series.color, false)}{series.name.clone()}</span>
                     <b>{format(value, unit, None)}</b>
                 }
             })
@@ -461,9 +463,9 @@ mod tests {
     }
     #[test]
     fn selection() {
-        let names = ["a", "b", "c"].map(str::to_owned);
+        let names = ["a", "b", "c"].map(Arc::from);
         let click = |shown: &[&str], name, several| {
-            let shown = shown.iter().map(|n| (*n).to_owned()).collect();
+            let shown = shown.iter().map(|n| (*n).into()).collect();
             toggle(shown, &names, name, several).join(" ")
         };
         assert_eq!(click(&[], "a", false), "a");
@@ -477,14 +479,14 @@ mod tests {
     #[test]
     fn shown_series() {
         let named = |name: &str| Series {
-            name: name.to_owned(),
+            name: name.into(),
             ..Series::default()
         };
         let mut panel = Panel::default();
         panel.data.series = vec![named("a"), named("b"), named("c")];
         let panel = Arc::new(panel);
         let shown = |names: &[&str]| {
-            let names: Vec<_> = names.iter().map(|n| (*n).to_owned()).collect();
+            let names: Vec<_> = names.iter().map(|n| (*n).into()).collect();
             let shown = Shown::new(panel.clone(), &names);
             let names: Vec<_> = shown.series().iter().map(|s| s.name.clone()).collect();
             names.join(" ")

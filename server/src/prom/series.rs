@@ -5,7 +5,7 @@ pub(super) fn fix_colors(series: &mut [Series], def: &boards::Panel, query: &boa
     // Several series in the same color would be indistinguishable
     let color = query.color.filter(|_| series.len() == 1);
     for s in series {
-        if let Some(color) = def.colors.get(s.name.as_str()).copied().or(color) {
+        if let Some(color) = def.colors.get(&*s.name).copied().or(color) {
             s.color = color;
             s.fixed = true;
         }
@@ -29,13 +29,13 @@ pub(super) fn fold_containers(
     let mut rest: Option<Series> = None;
     for mut s in series {
         let mut places = containers.iter().zip(Color::auto());
-        if let Some((_, color)) = places.find(|(c, _)| c.name() == s.name) {
+        if let Some((_, color)) = places.find(|(c, _)| *c.name() == *s.name) {
             s.color = color;
             known.push(s);
             continue;
         }
         let sum = rest.get_or_insert_with(|| Series {
-            name: "Übrige".to_owned(),
+            name: "Übrige".into(),
             points: vec![None; len].into_boxed_slice(),
             ..Series::default()
         });
@@ -87,7 +87,7 @@ mod tests {
             &["jellyfin", "pihole"].map(|name| Container::try_from(Box::from(name)).unwrap()),
             2,
         );
-        let names: Vec<_> = out.iter().map(|s| (s.name.as_str(), s.color)).collect();
+        let names: Vec<_> = out.iter().map(|s| (&*s.name, s.color)).collect();
         assert_eq!(
             names,
             [

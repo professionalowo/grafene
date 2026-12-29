@@ -54,7 +54,7 @@ pub struct Recolor {
     /// Must match the current title, like `Rename::old`
     pub title: String,
     pub query: usize,
-    pub series: String,
+    pub series: Arc<str>,
     pub color: Option<Color>,
 }
 
@@ -216,7 +216,7 @@ impl Step {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
-    pub name: String,
+    pub name: Arc<str>,
     pub value: f64,
 }
 
@@ -229,7 +229,7 @@ pub struct Data {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Series {
-    pub name: String,
+    pub name: Arc<str>,
     pub color: Color,
     /// Index into the queries of the panel
     pub query: usize,

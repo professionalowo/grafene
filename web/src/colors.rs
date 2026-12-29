@@ -8,7 +8,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
     let editable = page.editable();
     let open = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
-    let pick = move |query: usize, series: String, color: Option<Color>| {
+    let pick = move |query: usize, series: Arc<str>, color: Option<Color>| {
         let uid = page.uid().get_untracked();
         let title = panel.with_untracked(|p| p.title.to_string());
         spawn_local(async move {
@@ -45,7 +45,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
                 .into_iter()
                 .map(|(query, name, current, fixed)| {
                     let label = if name.is_empty() {
-                        "Verlauf".to_owned()
+                        "Verlauf".into()
                     } else {
                         name.clone()
                     };

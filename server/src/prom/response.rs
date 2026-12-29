@@ -4,6 +4,7 @@ use std::{
     borrow::{Borrow, Cow},
     collections::BTreeMap,
     fmt,
+    sync::Arc,
 };
 
 #[derive(Deserialize)]
@@ -70,7 +71,7 @@ impl Borrow<str> for Text<'_> {
 pub(super) struct Labels<'a>(#[serde(borrow)] BTreeMap<Text<'a>, Text<'a>>);
 
 impl Labels<'_> {
-    pub(super) fn fill(&self, template: &str) -> String {
+    pub(super) fn fill(&self, template: &str) -> Arc<str> {
         let mut out = String::new();
         let mut rest = template;
         while let Some((text, tail)) = rest.split_once("{{")
@@ -83,7 +84,8 @@ impl Labels<'_> {
             }
             rest = tail;
         }
-        out + rest
+        out.push_str(rest);
+        out.as_str().into()
     }
 }
 
@@ -108,7 +110,7 @@ mod tests {
     #[test]
     fn fills_legend() {
         let labels: Labels = serde_json::from_str(r#"{"port": "22", "protokoll": "TCP"}"#).unwrap();
-        assert_eq!(labels.fill("Port {{port}} {{protokoll}}"), "Port 22 TCP");
+        assert_eq!(&*labels.fill("Port {{port}} {{protokoll}}"), "Port 22 TCP");
         for (template, text) in [
             ("", ""),
             ("CPU", "CPU"),
@@ -116,12 +118,12 @@ mod tests {
             ("{{fehlt}}/{{port}}", "{{fehlt}}/22"),
             ("{{port}} {{offen", "22 {{offen"),
         ] {
-            assert_eq!(labels.fill(template), text);
+            assert_eq!(&*labels.fill(template), text);
         }
         let labels: Labels =
             serde_json::from_str(r#"{"a": "{{b}}", "b": "x", "c": "\"\u00e4\""}"#).unwrap();
-        assert_eq!(labels.fill("{{a}}"), "{{b}}");
-        assert_eq!(labels.fill("{{c}}"), "\"ä\"");
+        assert_eq!(&*labels.fill("{{a}}"), "{{b}}");
+        assert_eq!(&*labels.fill("{{c}}"), "\"ä\"");
         let borrowed = |key: &str| matches!(labels.0[key].0, Cow::Borrowed(_));
         assert!(borrowed("a") && !borrowed("c"));
     }
