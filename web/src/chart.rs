@@ -33,11 +33,7 @@ fn x(i: usize, len: usize) -> f32 {
 }
 
 fn curves(series: &[Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) -> Box<[Curve]> {
-    let any = |i: &usize| {
-        series
-            .iter()
-            .any(|s| s.points.get(*i).copied().flatten().is_some())
-    };
+    let any = |i: &usize| series.iter().any(|s| s.value(*i).is_some());
     let shared = stacked.then(|| runs((0..grid.len).filter(any), grid.step));
     let mut base = vec![0.0; grid.len];
     let fill = match (stacked, series.len()) {
@@ -48,7 +44,7 @@ fn curves(series: &[Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) 
     series
         .iter()
         .map(|s| {
-            let value = |i: usize| s.points.get(i).copied().flatten();
+            let value = |i: usize| s.value(i);
             let own = || runs((0..grid.len).filter(|i| value(*i).is_some()), grid.step);
             let point = |i: usize| Point {
                 x: x(i, grid.len),
@@ -172,7 +168,7 @@ pub fn Chart(
                 .iter()
                 .rev()
                 .find_map(|p| *p)
-                .map(|v| format(v, panel.unit, None));
+                .map(|v| format(v.into(), panel.unit, None));
             let name = s.name.clone();
             let active = {
                 let name = name.clone();
@@ -226,9 +222,7 @@ fn Lines(
 
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     for i in 0..grid.len {
-        let values = series
-            .iter()
-            .filter_map(|s| s.points.get(i).copied().flatten());
+        let values = series.iter().filter_map(|s| s.value(i));
         if stacked {
             hi = hi.max(values.sum());
             lo = lo.min(0.0);
@@ -320,7 +314,7 @@ fn Lines(
         let left = i as f64 / last.max(1) as f64 * 100.0;
         let mut rows: Vec<_> = series
             .iter()
-            .filter_map(|s| Some((s.points.get(i).copied().flatten()?, s.color, s.name.clone())))
+            .filter_map(|s| Some((s.value(i)?, s.color, s.name.clone())))
             .collect();
         rows.sort_by(|a, b| b.0.total_cmp(&a.0));
         let empty = rows.is_empty().then_some("keine Daten");
@@ -377,8 +371,8 @@ fn Lines(
 
 #[component]
 pub fn Sparkline(series: Series) -> impl IntoView {
-    let Series { color, points, .. } = series;
-    let values = || points.iter().copied().flatten();
+    let len = series.points.len();
+    let values = || (0..len).filter_map(|i| series.value(i));
     let (lo, hi) = (
         values().fold(f64::INFINITY, f64::min),
         values().fold(f64::NEG_INFINITY, f64::max),
@@ -391,15 +385,15 @@ pub fn Sparkline(series: Series) -> impl IntoView {
         }
     };
     // Luecken im kleinen Verlauf immer verbinden
-    let run = points.iter().enumerate().filter_map(|(i, v)| {
+    let run = (0..len).filter_map(|i| {
         Some(Point {
-            x: x(i, points.len()),
-            y: y((*v)?) as f32,
+            x: x(i, len),
+            y: y(series.value(i)?) as f32,
             floor: 1.0,
         })
     });
     let curves = StoredValue::new(Box::from([Curve {
-        color,
+        color: series.color,
         fill: 0.0,
         runs: Box::from([run.collect()]),
     }]));
@@ -417,7 +411,7 @@ pub fn Table(panel: Panel, grid: Grid) -> impl IntoView {
     let rows = (0..grid.len).rev().map(|i| {
         let d = date(grid.start + i as i64 * grid.step);
         let cells = series.iter().map(|s| {
-            let value = s.points.get(i).copied().flatten();
+            let value = s.value(i);
             view! { <td>{value.map_or("–".to_owned(), |v| format(v, panel.unit, None))}</td> }
         });
         view! { <tr><td>{day(&d)} " " {clock(&d)}</td>{cells.collect_view()}</tr> }

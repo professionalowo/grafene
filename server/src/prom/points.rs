@@ -12,7 +12,7 @@ use std::fmt;
 pub(super) fn points(
     values: Option<&RawValue>,
     grid: Grid,
-) -> serde_json::Result<Box<[Option<f64>]>> {
+) -> serde_json::Result<Box<[Option<f32>]>> {
     let mut points = vec![None; grid.len].into_boxed_slice();
     if let Some(json) = values {
         let fill = Fill {
@@ -28,7 +28,7 @@ pub(super) fn points(
 /// normales Deserialize kennt die Zeitachse nicht, DeserializeSeed kann sie mitbringen
 struct Fill<'a> {
     grid: Grid,
-    points: &'a mut [Option<f64>],
+    points: &'a mut [Option<f32>],
 }
 
 impl<'de> DeserializeSeed<'de> for Fill<'_> {
@@ -51,7 +51,7 @@ impl<'de> Visitor<'de> for Fill<'_> {
             let index = (time as i64 - self.grid.start) / self.grid.step;
             let index = usize::try_from(index).ok();
             if let Some(point) = index.and_then(|i| self.points.get_mut(i)) {
-                *point = value.0;
+                *point = value.0.map(|v| v as f32);
             }
         }
         Ok(())

@@ -246,7 +246,15 @@ pub struct Series {
     pub query: usize,
     /// Farbe in dashboards.toml festgelegt, nicht automatisch
     pub fixed: bool,
-    pub points: Box<[Option<f64>]>,
+    /// f32 reicht zum Zeichnen und braucht im JSON nur etwa halb so viele Stellen
+    pub points: Box<[Option<f32>]>,
+}
+
+impl Series {
+    /// Wert an Punkt `i`, None bei einer Luecke. Gerechnet wird mit f64
+    pub fn value(&self, i: usize) -> Option<f64> {
+        self.points.get(i).copied().flatten().map(f64::from)
+    }
 }
 
 #[cfg(test)]
