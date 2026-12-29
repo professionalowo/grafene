@@ -103,14 +103,6 @@ impl Gpu {
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => return,
         };
-        let bytes: &[u8] = bytemuck::cast_slice(instances);
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: bytes.len().max(4) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.queue.write_buffer(&buffer, 0, bytes);
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
@@ -127,6 +119,14 @@ impl Gpu {
                 ..Default::default()
             });
             if !instances.is_empty() {
+                let bytes: &[u8] = bytemuck::cast_slice(instances);
+                let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: None,
+                    size: bytes.len() as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.queue.write_buffer(&buffer, 0, bytes);
                 pass.set_pipeline(&self.pipeline);
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..6, 0..instances.len() as u32);
