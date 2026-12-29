@@ -329,17 +329,30 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     .into_any()
                 }).collect_view()}
             </nav>
-            <select aria-label="Zeitraum"
-                on:change=move |e| if let Ok(seconds) = event_target_value(&e).parse() { range.set(seconds) }>
-                {RANGES.map(|(seconds, label)| view! {
-                    <option value=seconds.to_string() selected=seconds == DEFAULT_RANGE>{label}</option>
-                }).collect_view()}
-            </select>
-            <select aria-label="Aktualisierung" on:change=choose_interval>
-                {INTERVALS.map(|(seconds, label)| view! {
-                    <option value=seconds.to_string() selected=seconds == interval.get_untracked()>{label}</option>
-                }).collect_view()}
-            </select>
+            <div class="choice">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3.5 2" />
+                </svg>
+                <select aria-label="Zeitraum"
+                    on:change=move |e| if let Ok(seconds) = event_target_value(&e).parse() { range.set(seconds) }>
+                    {RANGES.map(|(seconds, label)| view! {
+                        <option value=seconds.to_string() selected=seconds == DEFAULT_RANGE>{label}</option>
+                    }).collect_view()}
+                </select>
+            </div>
+            <div class="choice">
+                <button title="Jetzt aktualisieren" aria-label="Jetzt aktualisieren" on:click=move |_| refresh.run(())>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.7-2.5M21 20v-5.5h-5.5" />
+                    </svg>
+                </button>
+                <select aria-label="Aktualisierung" on:change=choose_interval>
+                    {INTERVALS.map(|(seconds, label)| view! {
+                        <option value=seconds.to_string() selected=seconds == interval.get_untracked()>{label}</option>
+                    }).collect_view()}
+                </select>
+            </div>
             <ThemeSwitch />
             <button on:click=logout>"Abmelden"</button>
         </header>
