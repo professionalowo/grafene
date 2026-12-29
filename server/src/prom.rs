@@ -1,11 +1,12 @@
 //! Fragt Prometheus ab und fuellt die Dashboards mit Werten.
 use crate::boards;
 use futures_util::future::{join_all, try_join, try_join_all};
-use grafene_shared::{Board, Color, Data, Grid, Kind, Panel, Row, Series};
+use grafene_shared::{Board, Data, Grid, Kind, Panel, Row, Series};
 use serde::{Deserialize, Deserializer, de::Visitor};
 use std::{
     collections::BTreeMap,
     fmt,
+    sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -15,7 +16,7 @@ const MAX_POINTS: i64 = 400;
 #[derive(Clone)]
 pub struct Prometheus {
     http: reqwest::Client,
-    url: String,
+    url: Arc<str>,
 }
 
 type Labels = BTreeMap<String, String>;
@@ -60,12 +61,21 @@ impl<'de> Deserialize<'de> for Value {
     }
 }
 
+/// Setzt Labels fuer {{name}} ein. Unbekannte Platzhalter bleiben stehen
 fn legend(template: &str, labels: &Labels) -> String {
-    let mut out = template.to_owned();
-    for (key, value) in labels {
-        out = out.replace(&format!("{{{{{key}}}}}"), value);
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some((text, tail)) = rest.split_once("{{")
+        && let Some((key, tail)) = tail.split_once("}}")
+    {
+        out.push_str(text);
+        match labels.get(key) {
+            Some(value) => out.push_str(value),
+            None => out.extend(["{{", key, "}}"]),
+        }
+        rest = tail;
     }
-    out
+    out + rest
 }
 
 fn grid(now: i64, range: u32) -> Grid {
@@ -88,11 +98,11 @@ impl Prometheus {
             .build()?;
         Ok(Self {
             http,
-            url: url.trim_end_matches('/').to_owned(),
+            url: url.trim_end_matches('/').into(),
         })
     }
 
-    async fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Vec<Sample>, String> {
+    async fn get(&self, path: &str, params: &[(&str, &str)]) -> Result<Vec<Sample>, String> {
         let request = self
             .http
             .get(format!("{}/api/v1/{path}", self.url))
@@ -193,11 +203,8 @@ impl Prometheus {
                 if !want_now {
                     return Ok(vec![]);
                 }
-                self.get(
-                    "query",
-                    &[("query", query.clone()), ("time", now.to_string())],
-                )
-                .await
+                self.get("query", &[("query", &query), ("time", &now.to_string())])
+                    .await
             };
             let range = async {
                 if !want_series {
@@ -207,10 +214,10 @@ impl Prometheus {
                 self.get(
                     "query_range",
                     &[
-                        ("query", query.clone()),
-                        ("start", grid.start.to_string()),
-                        ("end", end.to_string()),
-                        ("step", grid.step.to_string()),
+                        ("query", &query),
+                        ("start", &grid.start.to_string()),
+                        ("end", &end.to_string()),
+                        ("step", &grid.step.to_string()),
                     ],
                 )
                 .await
@@ -231,13 +238,12 @@ impl Prometheus {
             series.sort_by(|a, b| a.name.cmp(&b.name));
             // Mehrere Kurven in derselben Farbe waeren nicht zu unterscheiden
             let color = q.color.filter(|_| series.len() == 1);
-            let series: Vec<_> = series
-                .into_iter()
-                .map(|s| {
-                    let color = def.colors.get(&s.name).copied().or(color);
-                    (s, color)
-                })
-                .collect();
+            for s in &mut series {
+                if let Some(color) = def.colors.get(&s.name).copied().or(color) {
+                    s.color = color as u8;
+                    s.fixed = true;
+                }
+            }
             Ok::<_, String>((current.collect::<Vec<_>>(), series))
         }))
         .await?;
@@ -251,15 +257,10 @@ impl Prometheus {
             current.sort_by(|a: &(String, f64), b| a.0.cmp(&b.0));
         }
         if def.by_container {
-            let all = series.into_iter().map(|(s, _)| s).collect();
-            series = fold_containers(all, containers, grid.len)
-                .into_iter()
-                .map(|s| (s, None))
-                .collect();
+            series = fold_containers(series, containers, grid.len);
         } else {
             assign_colors(&mut series);
         }
-        let series = series.into_iter().map(|(s, _)| s).collect();
         Ok(Data {
             now: current,
             series,
@@ -268,16 +269,12 @@ impl Prometheus {
     }
 }
 
-/// Gewuenschte Farben setzen, der Rest bekommt der Reihe nach die noch freien
-fn assign_colors(series: &mut [(Series, Option<Color>)]) {
-    let taken: Vec<u8> = series
-        .iter()
-        .filter_map(|(_, c)| c.map(|c| c as u8))
-        .collect();
+/// Kurven ohne feste Farbe bekommen der Reihe nach die noch freien
+fn assign_colors(series: &mut [Series]) {
+    let taken: Vec<u8> = series.iter().filter(|s| s.fixed).map(|s| s.color).collect();
     let mut free = (1..=8).filter(|slot| !taken.contains(slot));
-    for (s, color) in series {
-        s.fixed = color.is_some();
-        s.color = color.map_or_else(|| free.next().unwrap_or(0), |c| c as u8);
+    for s in series.iter_mut().filter(|s| !s.fixed) {
+        s.color = free.next().unwrap_or(0);
     }
 }
 
@@ -321,7 +318,7 @@ fn fold_containers(series: Vec<Series>, containers: &[String], len: usize) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use grafene_shared::RANGES;
+    use grafene_shared::{Color, RANGES};
 
     #[test]
     fn messwerte_lesen() {
@@ -351,11 +348,15 @@ mod tests {
     #[test]
     fn farben() {
         let mut series: Vec<_> = [None, Some(Color::Blue), None, Some(Color::Gray)]
-            .map(|c| (Series::default(), c))
+            .map(|c| Series {
+                color: c.map_or(0, |c| c as u8),
+                fixed: c.is_some(),
+                ..Series::default()
+            })
             .into();
         assign_colors(&mut series);
         assert_eq!(
-            series.iter().map(|(s, _)| s.color).collect::<Vec<_>>(),
+            series.iter().map(|s| s.color).collect::<Vec<_>>(),
             [2, 1, 3, 0]
         );
     }
@@ -370,6 +371,18 @@ mod tests {
             legend("Port {{port}} {{protokoll}}", &labels),
             "Port 22 TCP"
         );
+        for (template, text) in [
+            ("", ""),
+            ("CPU", "CPU"),
+            ("{{port}}", "22"),
+            ("{{fehlt}}/{{port}}", "{{fehlt}}/22"),
+            ("{{port}} {{offen", "22 {{offen"),
+        ] {
+            assert_eq!(legend(template, &labels), text);
+        }
+        // Eingesetzte Werte sind selbst keine Vorlage
+        let labels = Labels::from([("a".into(), "{{b}}".into()), ("b".into(), "x".into())]);
+        assert_eq!(legend("{{a}}", &labels), "{{b}}");
     }
 
     #[test]
