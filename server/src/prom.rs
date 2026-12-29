@@ -1,7 +1,7 @@
 //! Fragt Prometheus ab und fuellt die Dashboards mit Werten.
 use crate::boards;
 use futures_util::future::{join_all, try_join, try_join_all};
-use grafene_shared::{Board, Color, Data, Grid, Kind, Panel, Row, Series};
+use grafene_shared::{Board, Color, Data, Grid, Kind, Panel, Reading, Row, Series};
 use serde::{Deserialize, Deserializer, de::Visitor};
 use std::{
     collections::BTreeMap,
@@ -136,14 +136,14 @@ impl Prometheus {
             .await;
             Row {
                 title: row.title.clone(),
-                panels,
+                panels: panels.into(),
             }
         }))
         .await;
         Board {
             uid: def.uid.clone(),
             grid,
-            rows,
+            rows: rows.into(),
             config_error: None,
             editable: false,
         }
@@ -166,13 +166,11 @@ impl Prometheus {
                     ..Data::default()
                 }
             });
-        let (w, h) = def.size();
         Panel {
             kind: def.kind,
             title: def.title.clone(),
             desc: def.desc.clone(),
-            w,
-            h,
+            size: def.size(),
             unit: def.unit,
             decimals: def.decimals,
             min: def.min,
@@ -223,9 +221,12 @@ impl Prometheus {
                 .await
             };
             let (instant, range) = try_join(instant, range).await?;
-            let current = instant
-                .iter()
-                .filter_map(|s| Some((legend(template, &s.metric), s.value.as_ref()?.1.0?)));
+            let current = instant.iter().filter_map(|s| {
+                Some(Reading {
+                    name: legend(template, &s.metric),
+                    value: s.value.as_ref()?.1.0?,
+                })
+            });
             let mut series: Vec<_> = range
                 .iter()
                 .map(|s| Series {
@@ -254,7 +255,7 @@ impl Prometheus {
             series.extend(s);
         }
         if def.kind == Kind::State {
-            current.sort_by(|a: &(String, f64), b| a.0.cmp(&b.0));
+            current.sort_by(|a: &Reading, b| a.name.cmp(&b.name));
         }
         if def.by_container {
             series = fold_containers(series, containers, grid.len);
@@ -262,7 +263,7 @@ impl Prometheus {
             assign_colors(&mut series);
         }
         Ok(Data {
-            now: current,
+            now: current.into(),
             series,
             error: None,
         })

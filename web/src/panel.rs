@@ -3,7 +3,7 @@ use crate::{
     colors::ColorMenu,
     title::{Page, Title, hint, open_menu},
 };
-use grafene_shared::{Kind, Level, Panel, Target, format::format};
+use grafene_shared::{Kind, Level, Panel, Reading, Target, format::format};
 use leptos::{ev, html, prelude::*};
 use wasm_bindgen::JsCast;
 
@@ -77,7 +77,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
 
     view! {
         <article node_ref=article class=format!("panel {:?}", head.kind) on:contextmenu=open_menu(page, menu)
-            style=format!("grid-column: span {}; min-height: {}px", head.w, u32::from(head.h) * 32)>
+            style=format!("grid-column: span {}; min-height: {}px", head.size.width, u32::from(head.size.height) * 32)>
             <div class="head">
                 <Title page uid=page.uid() target=Target::Panel { row, index } title saved menu>
                     <h3 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu)>{title}</h3>
@@ -119,7 +119,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
 }
 
 fn stat(p: Panel) -> impl IntoView {
-    let value = p.data.now[0].1;
+    let value = p.data.now[0].value;
     let trend = p.data.series.into_iter().next();
     let steps = Panel {
         steps: p.steps,
@@ -140,7 +140,7 @@ fn state(p: Panel) -> impl IntoView {
             ("Critical", "✕", "AUS")
         }
     };
-    if let [(name, value)] = p.data.now.as_slice()
+    if let [Reading { name, value }] = &*p.data.now
         && name.is_empty()
     {
         let (class, icon, text) = look(*value);
@@ -149,7 +149,7 @@ fn state(p: Panel) -> impl IntoView {
         }
         .into_any();
     }
-    let items = p.data.now.into_iter().map(|(name, value)| {
+    let items = p.data.now.into_iter().map(|Reading { name, value }| {
         let (class, icon, text) = look(value);
         view! { <span class=format!("level {class}")><i aria-hidden="true">{icon}</i>{name}<b>{text}</b></span> }
     });
@@ -157,7 +157,7 @@ fn state(p: Panel) -> impl IntoView {
 }
 
 fn gauge(p: Panel) -> impl IntoView {
-    let value = p.data.now[0].1;
+    let value = p.data.now[0].value;
     let level = p.level(value);
     let (min, max) = (p.min.unwrap_or(0.0), p.max.unwrap_or(100.0));
     let share = ((value - min) / (max - min)).clamp(0.0, 1.0) * 100.0;
@@ -176,9 +176,9 @@ fn gauge(p: Panel) -> impl IntoView {
 }
 
 fn bars(p: Panel) -> impl IntoView {
-    let top = p.data.now.iter().map(|(_, v)| *v).fold(0.0, f64::max);
+    let top = p.data.now.iter().map(|r| r.value).fold(0.0, f64::max);
     let max = p.max.unwrap_or(top);
-    let rows: Vec<_> = p.data.now.iter().map(|(name, value)| {
+    let rows: Vec<_> = p.data.now.iter().map(|Reading { name, value }| {
         let share = if max > 0.0 { (value / max).clamp(0.0, 1.0) * 100.0 } else { 0.0 };
         view! {
             <div class="name">{name.clone()}</div>

@@ -1,5 +1,5 @@
 //! Zeichnet Kurven mit WebGPU. Kann der Browser das nicht, entsteht dasselbe Bild als SVG.
-use grafene_shared::Color;
+use grafene_shared::{Color, Size};
 use leptos::{html, prelude::*, task::spawn_local};
 use std::{fmt::Write, rc::Rc};
 use wasm_bindgen::{JsCast, prelude::Closure};
@@ -25,13 +25,6 @@ pub struct Curve {
 pub struct Position {
     pub x: f32,
     pub y: f32,
-}
-
-/// Groesse des Diagramms, beim Zeichnen in Geraetepixeln, sonst in CSS-Pixeln
-#[derive(Clone, Copy)]
-pub struct Size<T = f32> {
-    pub width: T,
-    pub height: T,
 }
 
 impl Point {

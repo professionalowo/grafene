@@ -1,5 +1,5 @@
 //! Liest die Dashboards aus einer TOML-Datei. Das Format ist in dashboards.toml beschrieben.
-use grafene_shared::{Color, Kind, Level, Recolor, Rename, Target, Unit};
+use grafene_shared::{Color, Kind, Level, Recolor, Rename, Size, Step, Target, Unit};
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -17,9 +17,9 @@ const BUILT_IN: &str = include_str!("../../dashboards.toml");
 pub struct Boards {
     /// Container mit fester Farbe
     #[serde(default)]
-    pub containers: Vec<String>,
+    pub containers: Box<[String]>,
     #[serde(rename = "dashboard")]
-    pub list: Vec<Board>,
+    pub list: Box<[Board]>,
 }
 
 impl Boards {
@@ -38,7 +38,7 @@ pub struct Board {
     pub uid: String,
     pub title: String,
     #[serde(rename = "row")]
-    pub rows: Vec<Row>,
+    pub rows: Box<[Row]>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,7 +46,7 @@ pub struct Board {
 pub struct Row {
     pub title: String,
     #[serde(rename = "panel")]
-    pub panels: Vec<Panel>,
+    pub panels: Box<[Panel]>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,18 +93,20 @@ pub struct Query {
 }
 
 impl Panel {
-    /// Breite und Hoehe
-    pub fn size(&self) -> (u8, u8) {
-        let (w, h) = match self.kind {
+    pub fn size(&self) -> Size<u8> {
+        let (width, height) = match self.kind {
             Kind::Stat => (6, 5),
             Kind::State => (24, 4),
             Kind::Gauge => (4, 6),
             Kind::Bars | Kind::Chart => (12, 8),
         };
-        (self.w.unwrap_or(w), self.h.unwrap_or(h))
+        Size {
+            width: self.w.unwrap_or(width),
+            height: self.h.unwrap_or(height),
+        }
     }
 
-    pub fn steps(&self) -> Box<[(f64, Level)]> {
+    pub fn steps(&self) -> Box<[Step]> {
         let mut steps = vec![];
         if self.warn_below.is_some() || self.critical_below.is_some() {
             // Von unten nach oben: rot, gelb, gruen
@@ -114,15 +116,15 @@ impl Panel {
                 (self.warn_below, Level::Warn),
             ] {
                 if let Some(limit) = limit {
-                    steps.push((from, level));
+                    steps.push(Step::new(from, level));
                     from = limit;
                 }
             }
-            steps.push((from, Level::Good));
+            steps.push(Step::new(from, Level::Good));
         } else if self.warn.is_some() || self.critical.is_some() {
-            steps.push((f64::MIN, Level::Good));
-            steps.extend(self.warn.map(|v| (v, Level::Warn)));
-            steps.extend(self.critical.map(|v| (v, Level::Critical)));
+            steps.push(Step::new(f64::MIN, Level::Good));
+            steps.extend(self.warn.map(|v| Step::new(v, Level::Warn)));
+            steps.extend(self.critical.map(|v| Step::new(v, Level::Critical)));
         }
         steps.into_boxed_slice()
     }
@@ -135,8 +137,8 @@ impl Panel {
         }
         self.check_colors()?;
         self.check_limits()?;
-        let (w, h) = self.size();
-        if !(1..=24).contains(&w) || !(1..=40).contains(&h) {
+        let Size { width, height } = self.size();
+        if !(1..=24).contains(&width) || !(1..=40).contains(&height) {
             return Err("w muss 1-24 sein und h 1-40");
         }
         if matches!((self.min, self.max), (Some(min), Some(max)) if min >= max) {
@@ -183,7 +185,7 @@ impl Panel {
         if above.iter().any(Option::is_some) && below.iter().any(Option::is_some) {
             return Err("warn/critical und warn_below/critical_below nicht mischen");
         }
-        if self.steps().windows(2).any(|s| s[0].0 >= s[1].0) {
+        if self.steps().windows(2).any(|s| s[0].from >= s[1].from) {
             return Err("critical muss strenger sein als warn");
         }
         Ok(())
@@ -511,15 +513,27 @@ mod tests {
         let b = panel("query = 'x{name=~\"$containers\"}'\nwarn_below = 600").unwrap();
         let p = &b.list[0].rows[0].panels[0];
         assert_eq!(p.queries[0].query, "x{name=~\"a|b\"}");
-        assert_eq!(*p.steps(), [(f64::MIN, Level::Warn), (600.0, Level::Good)]);
-        assert_eq!(p.size(), (6, 5));
+        assert_eq!(
+            *p.steps(),
+            [
+                Step::new(f64::MIN, Level::Warn),
+                Step::new(600.0, Level::Good)
+            ]
+        );
+        assert_eq!(
+            p.size(),
+            Size {
+                width: 6,
+                height: 5
+            }
+        );
         let b = panel("query = 'x'\nwarn_below = 99\ncritical_below = 90").unwrap();
         assert_eq!(
             *b.list[0].rows[0].panels[0].steps(),
             [
-                (f64::MIN, Level::Critical),
-                (90.0, Level::Warn),
-                (99.0, Level::Good)
+                Step::new(f64::MIN, Level::Critical),
+                Step::new(90.0, Level::Warn),
+                Step::new(99.0, Level::Good)
             ]
         );
     }

@@ -13,6 +13,13 @@ pub const RANGES: [(u32, &str); 5] = [
 ];
 pub const DEFAULT_RANGE: u32 = 21_600;
 
+/// Bei Diagrammen in Pixeln, bei Panels in Rasterfeldern
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Size<T = f32> {
+    pub width: T,
+    pub height: T,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Login {
     pub password: String,
@@ -115,7 +122,7 @@ impl Color {
 pub struct Board {
     pub uid: String,
     pub grid: Grid,
-    pub rows: Vec<Row>,
+    pub rows: Box<[Row]>,
     /// Gesetzt, wenn dashboards.toml fehlerhaft ist und der letzte gueltige Stand gezeigt wird
     pub config_error: Option<String>,
     /// Ob Aenderungen gespeichert werden koennen, bei den eingebauten Dashboards nicht
@@ -133,7 +140,7 @@ pub struct Grid {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub title: String,
-    pub panels: Vec<Panel>,
+    pub panels: Box<[Panel]>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -142,14 +149,13 @@ pub struct Panel {
     pub title: String,
     pub desc: String,
     /// Breite in 24steln, Hoehe in Rastereinheiten (wie bei Grafana)
-    pub w: u8,
-    pub h: u8,
+    pub size: Size<u8>,
     pub unit: Unit,
     pub decimals: Option<u8>,
     pub min: Option<f64>,
     pub max: Option<f64>,
     /// Ab welchem Wert welche Stufe gilt, aufsteigend. Leer = keine Bewertung
-    pub steps: Box<[(f64, Level)]>,
+    pub steps: Box<[Step]>,
     pub stacked: bool,
     pub by_container: bool,
     pub data: Data,
@@ -158,8 +164,8 @@ pub struct Panel {
 impl Panel {
     pub fn level(&self, value: f64) -> Option<Level> {
         let first = self.steps.first()?;
-        let hit = self.steps.iter().rev().find(|(from, _)| value >= *from);
-        Some(hit.unwrap_or(first).1)
+        let hit = self.steps.iter().rev().find(|step| value >= step.from);
+        Some(hit.unwrap_or(first).level)
     }
 }
 
@@ -197,10 +203,29 @@ pub enum Level {
     Critical,
 }
 
+/// Ab `from` gilt `level`
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub from: f64,
+    pub level: Level,
+}
+
+impl Step {
+    pub const fn new(from: f64, level: Level) -> Self {
+        Self { from, level }
+    }
+}
+
+/// Aktueller Wert einer Kurve
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reading {
+    pub name: String,
+    pub value: f64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Data {
-    /// Aktuelle Werte
-    pub now: Vec<(String, f64)>,
+    pub now: Box<[Reading]>,
     pub series: Vec<Series>,
     pub error: Option<String>,
 }
@@ -224,9 +249,9 @@ mod tests {
     fn stufen() {
         let p = Panel {
             steps: Box::from([
-                (f64::MIN, Level::Good),
-                (70.0, Level::Warn),
-                (90.0, Level::Critical),
+                Step::new(f64::MIN, Level::Good),
+                Step::new(70.0, Level::Warn),
+                Step::new(90.0, Level::Critical),
             ]),
             ..Default::default()
         };

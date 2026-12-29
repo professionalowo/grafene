@@ -1,7 +1,7 @@
 //! Diagramme: Achsen, Legende und Tooltip als HTML, die Kurven selbst zeichnet plot.rs.
-use crate::plot::{Curve, Plot, Point, Position, Size, hit};
+use crate::plot::{Curve, Plot, Point, Position, hit};
 use grafene_shared::{
-    Color, Grid, Panel, Series,
+    Color, Grid, Panel, Series, Size,
     format::{format, ticks},
 };
 use leptos::{ev, prelude::*};

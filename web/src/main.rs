@@ -335,7 +335,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
             let rows = b.rows.iter().map(|r| {
                 r.panels
                     .iter()
-                    .map(|p| (p.kind, p.desc.clone(), p.w, p.h))
+                    .map(|p| (p.kind, p.desc.clone(), p.size))
                     .collect::<Vec<_>>()
             });
             Some((b.uid.clone(), rows.collect::<Vec<_>>()))
