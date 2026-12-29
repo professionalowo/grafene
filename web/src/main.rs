@@ -139,7 +139,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
     // Zaehlt Anfragen, damit eine langsame alte Antwort keine neuere ueberschreibt
     let request = StoredValue::new(0u32);
 
-    let refresh = move || {
+    let refresh = Callback::new(move |()| {
         let Some((uid, _)) = selected.get_untracked() else {
             return;
         };
@@ -162,7 +162,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                 Err(Failure::Other(e)) => error.set(Some(e)),
             }
         });
-    };
+    });
 
     Effect::new(move || {
         if let Some((_, title)) = selected.get() {
@@ -170,7 +170,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
         }
         range.track();
         stale.set(true);
-        refresh();
+        refresh.run(());
     });
     let on_hash = window_event_listener(ev::hashchange, move |_| {
         selected.set(current());
@@ -179,7 +179,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
     let timer = set_interval_with_handle(
         move || {
             if !document().hidden() {
-                refresh();
+                refresh.run(());
             }
         },
         REFRESH,
@@ -187,7 +187,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
     // Zurueck im Tab: sofort aktuelle Werte statt bis zu einer Minute alte
     let on_visible = window_event_listener(ev::visibilitychange, move |_| {
         if !document().hidden() {
-            refresh();
+            refresh.run(());
         }
     });
     on_cleanup(move || {
@@ -216,7 +216,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     r.title.clone(),
                     r.panels
                         .iter()
-                        .map(|p| (p.kind, p.title.clone(), p.desc.clone(), p.w, p.h))
+                        .map(|p| (p.kind, p.desc.clone(), p.w, p.h))
                         .collect::<Vec<_>>(),
                 )
             });
@@ -257,7 +257,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     <section>
                         <h2>{title}</h2>
                         <div class="row">
-                            {(0..panels.len()).map(|p| view! { <panel::PanelView board row=r index=p /> }).collect_view()}
+                            {(0..panels.len()).map(|p| view! { <panel::PanelView board row=r index=p refresh view /> }).collect_view()}
                         </div>
                     </section>
                 }).collect_view()

@@ -1,6 +1,10 @@
-use crate::chart::{Chart, Sparkline, Table};
-use grafene_shared::{Board, Kind, Level, Panel, format::format};
-use leptos::prelude::*;
+use crate::{
+    View,
+    chart::{Chart, Sparkline, Table},
+};
+use gloo_net::http::Request;
+use grafene_shared::{Board, Kind, Level, Panel, Rename, format::format};
+use leptos::{ev, html, prelude::*, task::spawn_local};
 
 fn class(level: Option<Level>) -> &'static str {
     match level {
@@ -23,8 +27,120 @@ fn badge(level: Option<Level>) -> impl IntoView {
     )
 }
 
+/// Ueberschrift mit Stift zum Umbenennen, gespeichert wird in dashboards.toml
 #[component]
-pub fn PanelView(board: RwSignal<Option<Board>>, row: usize, index: usize) -> impl IntoView {
+fn Title(
+    board: RwSignal<Option<Board>>,
+    row: usize,
+    index: usize,
+    refresh: Callback<()>,
+    view: RwSignal<View>,
+) -> impl IntoView {
+    let title = Memo::new(move |_| {
+        board
+            .with(|b| Some(b.as_ref()?.rows.get(row)?.panels.get(index)?.title.clone()))
+            .unwrap_or_default()
+    });
+    let editable = Memo::new(move |_| board.with(|b| b.as_ref().is_some_and(|b| b.editable)));
+    // Beim Bearbeiten: der Name, mit dem angefangen wurde
+    let editing = RwSignal::new(None::<String>);
+    let error = RwSignal::new(None::<String>);
+    let busy = RwSignal::new(false);
+    let input = NodeRef::<html::Input>::new();
+    Effect::new(move || {
+        if let Some(input) = input.get() {
+            let _ = input.focus();
+            input.select();
+        }
+    });
+    let close = move || {
+        editing.set(None);
+        error.set(None);
+    };
+    let save = move |event: ev::SubmitEvent| {
+        event.prevent_default();
+        let (Some(old), Some(input)) = (editing.get_untracked(), input.get_untracked()) else {
+            return;
+        };
+        let new = input.value().trim().to_owned();
+        if busy.get_untracked() {
+            return;
+        }
+        if new == old {
+            return close();
+        }
+        let Some(uid) = board.with_untracked(|b| b.as_ref().map(|b| b.uid.clone())) else {
+            return;
+        };
+        busy.set(true);
+        spawn_local(async move {
+            let change = Rename {
+                row,
+                panel: index,
+                old,
+                new,
+            };
+            let result = match Request::put(&format!("/api/board/{uid}/title")).json(&change) {
+                Ok(request) => request.send().await,
+                Err(e) => Err(e),
+            };
+            // Waehrenddessen kann das Dashboard gewechselt worden sein
+            if busy.try_set(false).is_some() {
+                return;
+            }
+            match result {
+                Ok(r) if r.status() == 204 => {
+                    board.update(|b| {
+                        if let Some(p) = b
+                            .as_mut()
+                            .and_then(|b| b.rows.get_mut(row)?.panels.get_mut(index))
+                        {
+                            p.title = change.new;
+                        }
+                    });
+                    close();
+                    // Verwirft auch eine laufende Abfrage, die noch den alten Namen haette
+                    refresh.run(());
+                }
+                Ok(r) if r.status() == 401 => view.set(View::Login),
+                Ok(r) if r.status() == 409 => error.set(r.text().await.ok()),
+                Ok(r) => error.set(Some(format!("Server antwortet mit Fehler {}", r.status()))),
+                Err(_) => error.set(Some("Server nicht erreichbar".to_owned())),
+            }
+        });
+    };
+    move || {
+        match editing.get() {
+        Some(old) => view! {
+            <form class="rename" on:submit=save
+                on:keydown=move |e| if e.key() == "Escape" { close() }>
+                <input node_ref=input value=old maxlength="100" required aria-label="Name des Panels" />
+                <button disabled=move || busy.get() title="Speichern" aria-label="Speichern">"✓"</button>
+                <button type="button" title="Abbrechen" aria-label="Abbrechen" on:click=move |_| close()>"✕"</button>
+                {move || error.get().map(|e| view! { <div role="alert">{e}</div> })}
+            </form>
+        }
+        .into_any(),
+        None => view! {
+            <h3>{title}</h3>
+            {move || editable.get().then(|| view! {
+                <button class="edit" title="Umbenennen" aria-label=move || format!("{} umbenennen", title.get())
+                    on:click=move |_| editing.set(Some(title.get_untracked()))>"✎"</button>
+            })}
+        }
+        .into_any(),
+    }
+    }
+}
+
+#[component]
+pub fn PanelView(
+    board: RwSignal<Option<Board>>,
+    row: usize,
+    index: usize,
+    refresh: Callback<()>,
+    view: RwSignal<View>,
+) -> impl IntoView {
     let panel = Memo::new(move |_| {
         board
             .with(|b| Some(b.as_ref()?.rows.get(row)?.panels.get(index)?.clone()))
@@ -44,7 +160,7 @@ pub fn PanelView(board: RwSignal<Option<Board>>, row: usize, index: usize) -> im
         <article class=format!("panel {:?}", head.kind)
             style=format!("grid-column: span {}; min-height: {}px", head.w, u32::from(head.h) * 32)>
             <div class="head">
-                <h3>{head.title}</h3>
+                <Title board row index refresh view />
                 {(!head.desc.is_empty()).then(|| view! {
                     <span class="info" tabindex="0">"ⓘ"<span role="note">{head.desc}</span></span>
                 })}
