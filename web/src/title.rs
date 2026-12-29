@@ -3,7 +3,6 @@ use gloo_net::http::Request;
 use grafene_shared::{Board, Rename, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use std::sync::Arc;
-use wasm_bindgen::JsCast;
 
 /// Was alle Teile der Seite gemeinsam brauchen
 #[derive(Clone, Copy)]
@@ -50,48 +49,17 @@ impl Page {
     }
 }
 
-/// Wo das Kontextmenue offen ist, gemessen am Fenster
-#[derive(Clone, Copy)]
-pub struct MenuAt(RwSignal<Option<Position>>);
-
-impl MenuAt {
-    pub fn closed() -> Self {
-        Self(RwSignal::new(None))
-    }
-
-    fn open(self, at: Position) {
-        self.0.set(Some(at));
-    }
-
-    fn close(self) {
-        self.0.set(None);
-    }
+/// Als was ein Titel erscheint
+#[derive(Clone)]
+pub enum Heading {
+    Section,
+    Panel,
+    /// Das offene Dashboard in der Navigation, mit seiner Adresse
+    Link(String),
 }
 
-/// Rechtsklick: eigenes Menue, ausser in Eingabefeldern (dort braucht man Einfuegen usw.)
-pub fn open_menu(page: Page, menu: MenuAt) -> impl Fn(ev::MouseEvent) + Copy + 'static {
-    let editable = page.editable();
-    move |event| {
-        let target = event.target();
-        let in_input = target.is_some_and(|t| t.has_type::<web_sys::HtmlInputElement>());
-        if editable.get_untracked() && !in_input {
-            event.prevent_default();
-            menu.open(Position {
-                x: event.client_x() as f32,
-                y: event.client_y() as f32,
-            });
-        }
-    }
-}
-
-/// Hinweis beim Ueberfahren, nur wenn sich etwas umbenennen laesst
-pub fn hint(page: Page, text: &'static str) -> impl Fn() -> Option<&'static str> + Copy + 'static {
-    let editable = page.editable();
-    move || editable.get().then_some(text)
-}
-
-/// Ueberschrift (children), die sich ueber das Kontextmenue umbenennen laesst. Gespeichert wird
-/// in dashboards.toml. Wo man dafuer klicken kann, legt der Aufrufer mit `open_menu` fest
+/// Titel, der sich per Klick oder Rechtsklick umbenennen laesst. Gespeichert wird in
+/// dashboards.toml
 #[component]
 pub fn Title(
     page: Page,
@@ -100,9 +68,41 @@ pub fn Title(
     #[prop(into)] title: Signal<Arc<str>>,
     /// Uebernimmt den neuen Namen in die Anzeige
     saved: Callback<Arc<str>>,
-    menu: MenuAt,
-    children: ChildrenFn,
+    heading: Heading,
 ) -> impl IntoView {
+    let editable = page.editable();
+    // Wo das Menue offen ist, gemessen am Fenster
+    let menu = RwSignal::new(None::<Position>);
+    let open = move |event: ev::MouseEvent| {
+        if editable.get_untracked() {
+            event.prevent_default();
+            menu.set(Some(Position {
+                x: event.client_x() as f32,
+                y: event.client_y() as f32,
+            }));
+        }
+    };
+    let text = move || {
+        let hint = move || {
+            editable
+                .get()
+                .then_some("Klick oder Rechtsklick zum Umbenennen")
+        };
+        let attributes = view! { <{..} title=hint on:click=open on:contextmenu=open /> };
+        match heading.clone() {
+            Heading::Section => {
+                view! { <h2 tabindex="0" class:editable=move || editable.get() {..attributes}>{title}</h2> }
+                    .into_any()
+            }
+            Heading::Panel => {
+                view! { <h3 tabindex="0" class:editable=move || editable.get() {..attributes}>{title}</h3> }
+                    .into_any()
+            }
+            Heading::Link(href) => {
+                view! { <a href=href aria-current="page" {..attributes}>{title}</a> }.into_any()
+            }
+        }
+    };
     let entry = NodeRef::<html::Button>::new();
     Effect::new(move || {
         if let Some(entry) = entry.get() {
@@ -168,15 +168,15 @@ pub fn Title(
         }
         .into_any(),
         None => view! {
-            {children()}
-            {move || menu.0.get().map(|Position { x, y }| view! {
-                <div class="backdrop" on:click=move |_| menu.close() on:wheel=move |_| menu.close()
-                    on:touchmove=move |_| menu.close()
-                    on:contextmenu=move |e| { e.prevent_default(); e.stop_propagation(); menu.close() }></div>
+            {text()}
+            {move || menu.get().map(|Position { x, y }| view! {
+                <div class="backdrop" on:click=move |_| menu.set(None) on:wheel=move |_| menu.set(None)
+                    on:touchmove=move |_| menu.set(None)
+                    on:contextmenu=move |e| { e.prevent_default(); e.stop_propagation(); menu.set(None) }></div>
                 <div class="menu" role="menu" style=format!("left: min({x}px, 100vw - 150px); top: min({y}px, 100vh - 50px)")
-                    on:keydown=move |e| if e.key() == "Escape" || e.key() == "Tab" { menu.close() }>
+                    on:keydown=move |e| if e.key() == "Escape" || e.key() == "Tab" { menu.set(None) }>
                     <button node_ref=entry role="menuitem"
-                        on:click=move |_| { menu.close(); editing.set(Some(title.get_untracked().to_string())) }>"Umbenennen"</button>
+                        on:click=move |_| { menu.set(None); editing.set(Some(title.get_untracked().to_string())) }>"Umbenennen"</button>
                 </div>
             })}
         }

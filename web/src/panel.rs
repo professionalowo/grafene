@@ -1,7 +1,7 @@
 use crate::{
     chart::{Chart, Table, sparkline},
     colors::ColorMenu,
-    title::{MenuAt, Page, Title, hint, open_menu},
+    title::{Heading, Page, Title},
 };
 use grafene_shared::{Kind, Level, Panel, Reading, Target, format::format};
 use leptos::{ev, html, prelude::*};
@@ -68,7 +68,6 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     let hover = RwSignal::new(None::<usize>);
     let only = RwSignal::new(vec![]);
     let table = RwSignal::new(false);
-    let menu = MenuAt::closed();
     let is_chart = head.kind == Kind::Chart;
     let article = NodeRef::<html::Article>::new();
     if is_chart {
@@ -91,9 +90,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
         <article node_ref=article class=format!("panel {:?}", head.kind)
             style=format!("grid-column: span {}; min-height: {}px", head.size.width, u32::from(head.size.height) * 32)>
             <div class="head">
-                <Title page uid=page.uid() target=Target::Panel { row, index } title saved menu>
-                    <h3 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu) on:contextmenu=open_menu(page, menu)>{title}</h3>
-                </Title>
+                <Title page uid=page.uid() target=Target::Panel { row, index } title saved heading=Heading::Panel />
                 {matches!(head.kind, Kind::Chart | Kind::Stat).then(|| view! { <ColorMenu page row index panel /> })}
                 {(!head.desc.is_empty()).then(|| view! {
                     <span class="info" tabindex="0">"ⓘ"<span role="note">{head.desc.clone()}</span></span>

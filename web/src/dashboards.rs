@@ -4,7 +4,7 @@ use crate::{
     header::Header,
     panel::PanelView,
     settings::Setting,
-    title::{MenuAt, Page, Title, hint, open_menu},
+    title::{Heading, Page, Title},
 };
 use grafene_shared::{Board, BoardInfo, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
@@ -191,12 +191,9 @@ fn SectionTitle(page: Page, row: usize) -> impl IntoView {
             }
         });
     });
-    let menu = MenuAt::closed();
     view! {
         <div class="section">
-            <Title page uid=page.uid() target=Target::Row(row) title saved menu>
-                <h2 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu) on:contextmenu=open_menu(page, menu)>{title}</h2>
-            </Title>
+            <Title page uid=page.uid() target=Target::Row(row) title saved heading=Heading::Section />
         </div>
     }
 }

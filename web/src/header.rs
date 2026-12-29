@@ -3,7 +3,7 @@ use crate::{
     View,
     settings::{Select, Setting},
     theme::ThemeSwitch,
-    title::{MenuAt, Page, Title, hint, open_menu},
+    title::{Heading, Page, Title},
 };
 use gloo_net::http::Request;
 use grafene_shared::{BoardInfo, Target};
@@ -84,12 +84,8 @@ fn Navigation(
                     return view! { <a href=href>{b.title}</a> }.into_any();
                 }
                 let saved = Callback::new(move |new| boards.update(|b| b[i].title = new));
-                let title = b.title.clone();
-                let menu = MenuAt::closed();
                 view! {
-                    <Title page uid=b.uid target=Target::Dashboard title=b.title saved menu>
-                        <a href=href.clone() aria-current="page" title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu) on:contextmenu=open_menu(page, menu)>{title.clone()}</a>
-                    </Title>
+                    <Title page uid=b.uid target=Target::Dashboard title=b.title saved heading=Heading::Link(href) />
                 }
                 .into_any()
             }).collect_view()}
