@@ -2,9 +2,10 @@
 use crate::boards;
 use futures_util::future::{join_all, try_join, try_join_all};
 use grafene_shared::{Board, Color, Data, Grid, Kind, Panel, Row, Series};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Visitor};
 use std::{
     collections::BTreeMap,
+    fmt,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -32,15 +33,31 @@ struct ResultData {
 struct Sample {
     metric: Labels,
     /// Bei /query
-    value: Option<(f64, String)>,
+    value: Option<(f64, Value)>,
     /// Bei /query_range
     #[serde(default)]
-    values: Vec<(f64, String)>,
+    values: Vec<(f64, Value)>,
 }
 
-/// NaN und Inf zaehlen als "kein Wert"
-fn parse(value: &str) -> Option<f64> {
-    value.parse().ok().filter(|v: &f64| v.is_finite())
+/// Prometheus schickt Zahlen als Text. Direkt gelesen braucht nicht jeder Messpunkt einen
+/// eigenen String. NaN und Inf zaehlen als "kein Wert"
+#[derive(Debug, PartialEq)]
+struct Value(Option<f64>);
+
+impl<'de> Deserialize<'de> for Value {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Text;
+        impl Visitor<'_> for Text {
+            type Value = Value;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("eine Zahl als Text")
+            }
+            fn visit_str<E>(self, text: &str) -> Result<Value, E> {
+                Ok(Value(text.parse().ok().filter(|v: &f64| v.is_finite())))
+            }
+        }
+        deserializer.deserialize_str(Text)
+    }
 }
 
 fn legend(template: &str, labels: &Labels) -> String {
@@ -201,7 +218,7 @@ impl Prometheus {
             let (instant, range) = try_join(instant, range).await?;
             let current = instant
                 .iter()
-                .filter_map(|s| Some((legend(template, &s.metric), parse(&s.value.as_ref()?.1)?)));
+                .filter_map(|s| Some((legend(template, &s.metric), s.value.as_ref()?.1.0?)));
             let mut series: Vec<_> = range
                 .iter()
                 .map(|s| Series {
@@ -269,7 +286,7 @@ fn points(sample: &Sample, grid: Grid) -> Vec<Option<f64>> {
     for (time, value) in &sample.values {
         let index = (*time as i64 - grid.start) / grid.step;
         if let Some(point) = usize::try_from(index).ok().and_then(|i| points.get_mut(i)) {
-            *point = parse(value);
+            *point = value.0;
         }
     }
     points
@@ -305,6 +322,19 @@ fn fold_containers(series: Vec<Series>, containers: &[String], len: usize) -> Ve
 mod tests {
     use super::*;
     use grafene_shared::RANGES;
+
+    #[test]
+    fn messwerte_lesen() {
+        let json =
+            r#"[[1, "1.5"], [2.5, "NaN"], [3, "+Inf"], [4, "-2e-3"], [5, "\u0031"], [6, ""]]"#;
+        let values: Vec<(f64, Value)> = serde_json::from_str(json).unwrap();
+        let values: Vec<_> = values.into_iter().map(|(_, v)| v.0).collect();
+        assert_eq!(
+            values,
+            [Some(1.5), None, None, Some(-0.002), Some(1.0), None]
+        );
+        assert!(serde_json::from_str::<Value>("1.5").is_err());
+    }
 
     #[test]
     fn zeitachse() {
