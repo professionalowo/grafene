@@ -1,0 +1,145 @@
+//! Typen, die Server und Browser gemeinsam benutzen.
+
+use serde::{Deserialize, Serialize};
+
+/// Auswaehlbare Zeitraeume: Sekunden und Beschriftung
+pub const RANGES: [(u32, &str); 5] = [
+    (3_600, "1 h"),
+    (21_600, "6 h"),
+    (86_400, "24 h"),
+    (604_800, "7 Tage"),
+    (2_592_000, "30 Tage"),
+];
+pub const DEFAULT_RANGE: u32 = 21_600;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Login {
+    pub password: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardInfo {
+    pub uid: String,
+    pub title: String,
+}
+
+/// Ein Dashboard samt Messwerten
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Board {
+    pub uid: String,
+    pub grid: Grid,
+    pub rows: Vec<Row>,
+    /// Gesetzt, wenn dashboards.toml fehlerhaft ist und der letzte gueltige Stand gezeigt wird
+    pub config_error: Option<String>,
+}
+
+/// Gemeinsame Zeitachse aller Verlaeufe: Punkt i liegt bei `start + i * step` (Unix-Sekunden)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Grid {
+    pub start: i64,
+    pub step: i64,
+    pub len: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Row {
+    pub title: String,
+    pub panels: Vec<Panel>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Panel {
+    pub kind: Kind,
+    pub title: String,
+    pub desc: String,
+    /// Breite in 24steln, Hoehe in Rastereinheiten (wie bei Grafana)
+    pub w: u8,
+    pub h: u8,
+    pub unit: Unit,
+    pub decimals: Option<u8>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// Ab welchem Wert welche Stufe gilt, aufsteigend. Leer = keine Bewertung
+    pub steps: Vec<(f64, Level)>,
+    pub stacked: bool,
+    pub data: Data,
+}
+
+impl Panel {
+    pub fn level(&self, value: f64) -> Option<Level> {
+        let first = self.steps.first()?;
+        let hit = self.steps.iter().rev().find(|(from, _)| value >= *from);
+        Some(hit.unwrap_or(first).1)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    Stat,
+    /// Wie Stat, zeigt aber OK/AUS statt der Zahl
+    State,
+    Gauge,
+    Bars,
+    Chart,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    #[default]
+    Short,
+    Percent,
+    Celsius,
+    Bytes,
+    BytesPerSec,
+    BitsPerSec,
+    Seconds,
+    Hertz,
+    PerSec,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Level {
+    Good,
+    Warn,
+    Critical,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Data {
+    /// Aktuelle Werte
+    pub now: Vec<(String, f64)>,
+    pub series: Vec<Series>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Series {
+    pub name: String,
+    /// Farbplatz 1-8, 0 = grau
+    pub color: u8,
+    pub points: Vec<Option<f64>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stufen() {
+        let p = Panel {
+            steps: vec![
+                (f64::MIN, Level::Good),
+                (70.0, Level::Warn),
+                (90.0, Level::Critical),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(p.level(-5.0), Some(Level::Good));
+        assert_eq!(p.level(70.0), Some(Level::Warn));
+        assert_eq!(p.level(95.0), Some(Level::Critical));
+        assert_eq!(Panel::default().level(1.0), None);
+    }
+}

@@ -1,1 +1,4 @@
 /target
+/dist
+# Enthaelt das Passwort
+/grafene.toml
