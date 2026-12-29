@@ -18,15 +18,26 @@ const fn class(level: Option<Level>) -> &'static str {
 }
 
 /// Symbol und Text, damit der Zustand nie nur an der Farbe haengt
-fn badge(level: Option<Level>) -> impl IntoView {
-    let (icon, text) = match level? {
-        Level::Good => ("✓", "normal"),
-        Level::Warn => ("!", "erhöht"),
-        Level::Critical => ("✕", "kritisch"),
+fn mark(classes: &str, level: Level, text: impl IntoView) -> impl IntoView {
+    let icon = match level {
+        Level::Good => "✓",
+        Level::Warn => "!",
+        Level::Critical => "✕",
     };
-    Some(
-        view! { <span class=format!("level {}", class(level))><i aria-hidden="true">{icon}</i>{text}</span> },
-    )
+    view! {
+        <span class=format!("{classes} {}", class(Some(level)))><i aria-hidden="true">{icon}</i>{text}</span>
+    }
+}
+
+fn badge(level: Option<Level>) -> impl IntoView {
+    level.map(|level| {
+        let text = match level {
+            Level::Good => "normal",
+            Level::Warn => "erhöht",
+            Level::Critical => "kritisch",
+        };
+        mark("level", level, text)
+    })
 }
 
 #[component]
@@ -131,23 +142,20 @@ fn stat(p: &Panel) -> impl IntoView + use<> {
 fn state(p: &Panel) -> impl IntoView + use<> {
     let look = |value: f64| {
         if value == 1.0 {
-            ("Good", "✓", "OK")
+            (Level::Good, "OK")
         } else {
-            ("Critical", "✕", "AUS")
+            (Level::Critical, "AUS")
         }
     };
     if let [Reading { name, value }] = &*p.data.now
         && name.is_empty()
     {
-        let (class, icon, text) = look(*value);
-        return view! {
-            <div class=format!("value level single {class}")><i aria-hidden="true">{icon}</i>{text}</div>
-        }
-        .into_any();
+        let (level, text) = look(*value);
+        return mark("value level single", level, text).into_any();
     }
     let items = p.data.now.iter().map(|Reading { name, value }| {
-        let (class, icon, text) = look(*value);
-        view! { <span class=format!("level {class}")><i aria-hidden="true">{icon}</i>{name.clone()}<b>{text}</b></span> }
+        let (level, text) = look(*value);
+        mark("level", level, view! { {name.clone()}<b>{text}</b> })
     });
     view! { <div class="states">{items.collect_view()}</div> }.into_any()
 }
