@@ -1,6 +1,7 @@
 mod chart;
 mod colors;
 mod panel;
+mod plot;
 mod title;
 
 use gloo_net::http::{Request, Response};
@@ -81,6 +82,7 @@ fn watch_theme() -> Dark {
 #[component]
 fn App() -> impl IntoView {
     provide_context(watch_theme());
+    provide_context(plot::start_renderer());
     let view = RwSignal::new(View::Loading);
     let load = move || {
         spawn_local(async move {

@@ -89,7 +89,7 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .level { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink2); }
 .level i { font-style: normal; font-weight: 700; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; font-size: 11px; }
 .Good i { background: var(--good); } .Warn i { background: var(--warn); color: #0b0b0b; } .Critical i { background: var(--critical); }
-.spark { flex: 1 1 0; height: 0; min-height: 28px; width: 100%; margin-top: 6px; }
+.spark { position: relative; flex: 1 1 0; height: 0; min-height: 28px; width: 100%; margin-top: 6px; }
 
 .states { display: flex; flex-wrap: wrap; gap: 8px; }
 .states .level { flex: 1 1 110px; padding: 8px 10px; font-size: 14px; color: var(--ink); border: 1px solid var(--border); border-radius: 6px; }
@@ -122,8 +122,10 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .yaxis .size { visibility: hidden; height: 0; white-space: nowrap; font-size: 11px; padding-right: 8px; }
 .yaxis span { position: absolute; right: 8px; transform: translateY(50%); white-space: nowrap; font-size: 11px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .plot { position: relative; flex: 1; min-width: 0; touch-action: pan-y; }
-.plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.plot path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.plot svg, .spark svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* 2px Ueberstand, siehe PAD in plot.rs */
+.plot canvas, .spark canvas { position: absolute; left: -2px; top: -2px; width: calc(100% + 4px); height: calc(100% + 4px); pointer-events: none; }
+.plot path, .spark path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
 .gridline { position: absolute; left: 0; right: 0; height: 1px; background: var(--grid); }
 .gridline:first-child { background: var(--axis); }
 .xlabel { position: absolute; top: calc(100% + 4px); transform: translateX(-50%); font-size: 11px; color: var(--ink2); white-space: nowrap; font-variant-numeric: tabular-nums; }

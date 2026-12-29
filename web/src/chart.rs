@@ -1,14 +1,12 @@
-//! Liniendiagramme als SVG. Die Zeichenflaeche ist 1000 x 1000 gross und wird gestreckt,
-//! Beschriftungen liegen als HTML darueber und bleiben dadurch unverzerrt.
+//! Diagramme: Achsen, Legende und Tooltip als HTML, die Kurven selbst zeichnet plot.rs.
+use crate::plot::{Curve, Plot, Point};
 use grafene_shared::{
     Grid, Panel, Series,
     format::{format, ticks},
 };
 use leptos::{ev, prelude::*};
-use std::fmt::Write;
 use wasm_bindgen::JsCast;
 
-const SIZE: f64 = 1000.0;
 /// So lange Luecken werden noch verbunden
 const MAX_GAP: i64 = 240;
 
@@ -30,25 +28,11 @@ fn runs(present: impl Iterator<Item = usize>, step: i64) -> Vec<Vec<usize>> {
     out
 }
 
-fn line(points: impl Iterator<Item = (f64, f64)>) -> String {
-    let mut d = String::new();
-    for (i, (x, y)) in points.enumerate() {
-        let _ = write!(d, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { "L" });
-    }
-    d
+fn x(i: usize, len: usize) -> f32 {
+    i as f32 / (len.max(2) - 1) as f32
 }
 
-fn x(i: usize, len: usize) -> f64 {
-    i as f64 / (len.max(2) - 1) as f64 * SIZE
-}
-
-/// Je Kurve: Farbe, Linie, Flaeche
-fn paths(
-    series: &[Series],
-    grid: Grid,
-    stacked: bool,
-    y: impl Fn(f64) -> f64,
-) -> Vec<(u8, String, String)> {
+fn curves(series: &[Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) -> Vec<Curve> {
     let any = |i: &usize| {
         series
             .iter()
@@ -56,38 +40,36 @@ fn paths(
     };
     let shared = stacked.then(|| runs((0..grid.len).filter(any), grid.step));
     let mut base = vec![0.0; grid.len];
+    let fill = match (stacked, series.len()) {
+        (true, _) => 0.35,
+        (false, 1) => 0.1,
+        _ => 0.0,
+    };
     series
         .iter()
         .map(|s| {
             let value = |i: usize| s.points.get(i).copied().flatten();
-            let own;
-            let runs = match &shared {
-                Some(r) => r,
-                None => {
-                    own = runs((0..grid.len).filter(|i| value(*i).is_some()), grid.step);
-                    &own
-                }
+            let own = || runs((0..grid.len).filter(|i| value(*i).is_some()), grid.step);
+            let point = |i: usize| Point {
+                x: x(i, grid.len),
+                y: y(base[i] + value(i).unwrap_or(0.0)) as f32,
+                floor: if stacked { y(base[i]) as f32 } else { 1.0 },
             };
-            let (mut stroke, mut area) = (String::new(), String::new());
-            for run in runs {
-                let top = |i: usize| y(base[i] + value(i).unwrap_or(0.0));
-                let upper = line(run.iter().map(|&i| (x(i, grid.len), top(i))));
-                stroke.push_str(&upper);
-                if run.len() == 1 {
-                    // Einzelner Messwert: Strich der Laenge 0 ergibt einen Punkt
-                    stroke.push_str("h0");
-                } else if stacked || series.len() == 1 {
-                    let floor = |i: usize| if stacked { y(base[i]) } else { SIZE };
-                    let lower = line(run.iter().rev().map(|&i| (x(i, grid.len), floor(i))));
-                    let _ = write!(area, "{upper}L{}Z", &lower[1..]);
-                }
-            }
+            let runs = shared.clone().unwrap_or_else(own);
+            let runs = runs
+                .into_iter()
+                .map(|run| run.into_iter().map(point).collect())
+                .collect();
             if stacked {
                 for (i, b) in base.iter_mut().enumerate() {
                     *b += value(i).unwrap_or(0.0);
                 }
             }
-            (s.color, stroke, area)
+            Curve {
+                color: s.color,
+                fill,
+                runs,
+            }
         })
         .collect()
 }
@@ -165,7 +147,8 @@ pub fn Chart(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl I
     let share = move |v: f64| (v - bottom) / (top - bottom);
     // Gezeichnet wird von oben nach unten: Liegt eine Kurve mit Wert 0 genau auf der
     // darunter, muss die untere sichtbar bleiben
-    let paths = paths(&series, grid, stacked, |v| (1.0 - share(v)) * SIZE);
+    let mut curves = curves(&series, grid, stacked, |v| 1.0 - share(v));
+    curves.reverse();
 
     let labels: Vec<_> = ticks
         .iter()
@@ -256,12 +239,7 @@ pub fn Chart(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl I
                 on:pointermove=point on:pointerdown=point
                 on:pointerleave=move |_| hover.set(None) on:blur=move |_| hover.set(None) on:keydown=key>
                 {labels.iter().map(|(p, _)| view! { <div class="gridline" style=format!("bottom: {p:.2}%")></div> }).collect_view()}
-                <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-                    {paths.into_iter().rev().map(|(color, stroke, area)| view! {
-                        <path d=area fill=format!("var(--c{color})") fill-opacity=if stacked { "0.35" } else { "0.1" } />
-                        <path d=stroke fill="none" stroke=format!("var(--c{color})") stroke-width="2" />
-                    }).collect_view()}
-                </svg>
+                <Plot curves line_width=2.0 />
                 {time_labels(grid).into_iter().map(|(p, text)| view! {
                     <span class="xlabel" style=format!("left: {p:.2}%")>{text}</span>
                 }).collect_view()}
@@ -282,27 +260,25 @@ pub fn Sparkline(series: Series) -> impl IntoView {
     );
     let y = |v: f64| {
         if hi > lo {
-            930.0 - (v - lo) / (hi - lo) * 860.0
+            0.93 - (v - lo) / (hi - lo) * 0.86
         } else {
-            SIZE / 2.0
+            0.5
         }
     };
-    let present = (0..points.len()).filter(|i| points[*i].is_some());
-    // step 0: Luecken im kleinen Verlauf immer verbinden
-    let d: String = runs(present, 0)
-        .iter()
-        .map(|run| {
-            line(
-                run.iter()
-                    .filter_map(|&i| Some((x(i, points.len()), y(points[i]?)))),
-            )
+    // Luecken im kleinen Verlauf immer verbinden
+    let run = points.iter().enumerate().filter_map(|(i, v)| {
+        Some(Point {
+            x: x(i, points.len()),
+            y: y((*v)?) as f32,
+            floor: 1.0,
         })
-        .collect();
-    view! {
-        <svg class="spark" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-            <path d=d fill="none" stroke=format!("var(--c{color})") stroke-width="1.5" vector-effect="non-scaling-stroke" />
-        </svg>
-    }
+    });
+    let curves = vec![Curve {
+        color,
+        fill: 0.0,
+        runs: vec![run.collect()],
+    }];
+    view! { <div class="spark"><Plot curves line_width=1.5 /></div> }
 }
 
 /// Dieselben Werte als Tabelle, neueste zuerst
