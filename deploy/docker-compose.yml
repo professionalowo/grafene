@@ -1,11 +1,11 @@
 # Auf dem Server z. B. nach ~/www/grafene legen, daneben:
-#   src/                      dieses Repo
 #   config/grafene.toml       aus grafene.example.toml, chmod 600
 #   config/dashboards.toml    aus dashboards.toml
+# Das Image wird auf dem PC gebaut und per ssh uebertragen, siehe README
 services:
   grafene:
-    build: ./src
     image: grafene
+    pull_policy: never
     container_name: grafene
     mem_limit: 64m
     read_only: true

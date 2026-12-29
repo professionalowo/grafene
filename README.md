@@ -10,6 +10,11 @@ Kleines Dashboard für Prometheus, komplett in Rust: axum im Server, Leptos (Web
 
     docker build -t grafene .
 
+Für einen ARM64-Server auf dem PC bauen und übertragen (dauert etwa eine Minute):
+
+    docker build --platform linux/arm64 -t grafene .
+    docker save grafene | gzip | ssh server "docker load && cd ~/www/grafene && docker compose up -d"
+
 Beispiele für Compose und nginx liegen in `deploy/`.
 
 ## Lokal entwickeln
