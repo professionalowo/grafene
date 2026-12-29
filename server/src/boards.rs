@@ -1,5 +1,5 @@
 //! Liest die Dashboards aus einer TOML-Datei. Das Format ist in dashboards.toml beschrieben.
-use grafene_shared::{Kind, Level, Rename, Unit};
+use grafene_shared::{Kind, Level, Rename, Target, Unit};
 use serde::Deserialize;
 use std::{
     collections::HashSet,
@@ -203,7 +203,7 @@ fn parse(text: &str) -> Result<Boards, String> {
 
 /// Ersetzt nur den Titel, der Rest der Datei bleibt Zeichen fuer Zeichen gleich
 fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, String> {
-    const CHANGED: &str = "Das Panel wurde inzwischen geändert, bitte die Seite neu laden";
+    const CHANGED: &str = "Der Eintrag wurde inzwischen geändert, bitte die Seite neu laden";
     let title = change.new.trim();
     if title.is_empty() || title.chars().count() > 100 || title.chars().any(char::is_control) {
         return Err("Der Name muss 1 bis 100 Zeichen lang sein".into());
@@ -215,11 +215,19 @@ fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, String> {
         .position(|b| b.uid == uid)
         .ok_or(CHANGED)?;
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-    let value = doc
-        .get_mut("dashboard")
-        .and_then(|i| i.get_mut(board)?.get_mut("row"))
-        .and_then(|i| i.get_mut(change.row)?.get_mut("panel"))
-        .and_then(|i| i.get_mut(change.panel)?.get_mut("title")?.as_value_mut())
+    let place = doc.get_mut("dashboard").and_then(|i| {
+        let board = i.get_mut(board)?;
+        match change.target {
+            Target::Dashboard => Some(board),
+            Target::Row(row) => board.get_mut("row")?.get_mut(row),
+            Target::Panel { row, index } => {
+                let row = board.get_mut("row")?.get_mut(row)?;
+                row.get_mut("panel")?.get_mut(index)
+            }
+        }
+    });
+    let value = place
+        .and_then(|i| i.get_mut("title")?.as_value_mut())
         .filter(|v| v.as_str() == Some(&change.old))
         .ok_or(CHANGED)?;
     // Decor sind Leerzeichen und Kommentare um den Wert
@@ -384,8 +392,7 @@ mod tests {
     fn umbenennen() {
         let text = "# oben\n[[dashboard]]\nuid = 'x'\ntitle = 'X'\n[[dashboard.row]]\ntitle = 'R'\n[[dashboard.row.panel]]\ntype  = 'stat'\ntitle = 'P' # Kommentar\nquery = 'q'\n";
         let change = |old: &str, new: &str| Rename {
-            row: 0,
-            panel: 0,
+            target: Target::Panel { row: 0, index: 0 },
             old: old.into(),
             new: new.into(),
         };
@@ -403,6 +410,17 @@ mod tests {
         assert!(changed.len() == 1 && changed[0].1.ends_with(" # Kommentar"));
         assert_eq!(text.lines().count(), new.lines().count());
 
+        for (target, old, line) in [(Target::Dashboard, "X", 3), (Target::Row(0), "R", 5)] {
+            let c = Rename {
+                target,
+                ..change(old, "Neu")
+            };
+            let new = set_title(text, "x", &c).unwrap();
+            for (i, (a, b)) in text.lines().zip(new.lines()).enumerate() {
+                assert_eq!(a != b, i == line, "{b}");
+            }
+        }
+
         for (uid, c) in [
             ("x", change("Alt", "Neu")),
             ("y", change("P", "Neu")),
@@ -411,7 +429,7 @@ mod tests {
             (
                 "x",
                 Rename {
-                    panel: 1,
+                    target: Target::Panel { row: 0, index: 1 },
                     ..change("P", "Neu")
                 },
             ),
@@ -431,19 +449,19 @@ mod tests {
         let path = std::env::temp_dir().join(format!("grafene-name-{}.toml", std::process::id()));
         std::fs::write(&path, BUILT_IN).unwrap();
         let store = Store::open(Some(path.clone())).unwrap();
+        let old = store.get().0.list[0].rows[0].panels[1].title.clone();
         let change = Rename {
-            row: 0,
-            panel: 1,
-            old: "CPU".into(),
-            new: "Prozessor".into(),
+            target: Target::Panel { row: 0, index: 1 },
+            old: old.clone(),
+            new: "Umbenannt".into(),
         };
         store.rename("uebersicht", &change).unwrap();
         let (boards, error) = store.get();
-        assert!(boards.list[0].rows[0].panels[1].title == "Prozessor" && error.is_none());
+        assert!(boards.list[0].rows[0].panels[1].title == "Umbenannt" && error.is_none());
         let saved = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
-            saved,
-            BUILT_IN.replacen("title = \"CPU\"", "title = \"Prozessor\"", 1)
+            saved.replacen("title = \"Umbenannt\"", &format!("title = \"{old}\""), 1),
+            BUILT_IN
         );
         assert!(!path.with_extension("toml.neu").exists());
         std::fs::remove_file(&path).unwrap();
@@ -457,11 +475,11 @@ mod tests {
         std::fs::write(&path, "kaputt").unwrap();
         let (boards, error) = store.get();
         assert!(boards.list.len() == 5 && error.is_some());
-        std::fs::write(&path, BUILT_IN.replacen("Übersicht", "Neu", 1)).unwrap();
+        std::fs::write(&path, BUILT_IN.replacen("title = \"", "title = \"Neu", 1)).unwrap();
         let (boards, error) = store.get();
-        assert!(boards.list[0].title == "Neu" && error.is_none());
+        assert!(boards.list[0].title.starts_with("Neu") && error.is_none());
         std::fs::remove_file(&path).unwrap();
         let (boards, error) = store.get();
-        assert!(boards.list[0].title == "Neu" && error.is_some());
+        assert!(boards.list[0].title.starts_with("Neu") && error.is_some());
     }
 }

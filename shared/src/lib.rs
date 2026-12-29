@@ -24,11 +24,19 @@ pub struct BoardInfo {
     pub title: String,
 }
 
-/// Panel umbenennen. `old` schuetzt davor, nach einer Aenderung an der Datei das falsche zu treffen
+/// Was umbenannt wird, gezaehlt ab 0 in der Reihenfolge der Datei
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    Dashboard,
+    Row(usize),
+    Panel { row: usize, index: usize },
+}
+
+/// Umbenennen. `old` schuetzt davor, nach einer Aenderung an der Datei das Falsche zu treffen
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rename {
-    pub row: usize,
-    pub panel: usize,
+    pub target: Target,
     pub old: String,
     pub new: String,
 }
