@@ -45,10 +45,15 @@ nav a { color: var(--ink2); text-decoration: none; padding: 5px 10px; border-rad
 nav a:hover { background: var(--grid); }
 nav a[aria-current=page] { color: var(--ink); font-weight: 600; background: var(--grid); }
 nav { margin-right: auto; }
-.choice { display: flex; align-items: center; gap: 6px; color: var(--ink2); }
-.choice button { display: flex; padding: 5px; margin-right: -4px; }
+.choice { position: relative; display: flex; color: var(--ink2); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; }
+.choice button { display: flex; align-items: center; padding: 0 8px; border: 0; border-right: 1px solid var(--axis); border-radius: 5px 0 0 5px; }
+/* Die Uhr liegt ueber dem Dropdown und laesst Klicks durch */
+.choice > .icon { position: absolute; left: 9px; top: 50%; translate: 0 -50%; pointer-events: none; }
+.choice > .icon + select { padding-left: 34px; }
 .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-select { padding: 5px 8px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; cursor: pointer; }
+select { padding: 5px 8px; font: inherit; color: var(--ink); background: transparent; border: 0; border-radius: 5px; cursor: pointer; }
+select:hover { background: var(--grid); }
+option { background: var(--surface); }
 
 .notice { margin: 12px 16px 0; padding: 8px 12px; border: 1px solid var(--critical); border-radius: 8px; background: var(--surface); }
 pre { margin: 6px 0 0; white-space: pre-wrap; }
