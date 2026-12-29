@@ -1,0 +1,31 @@
+# Auf dem Server z. B. nach ~/www/grafene legen, daneben:
+#   src/                      dieses Repo
+#   config/grafene.toml       aus grafene.example.toml, chmod 600
+#   config/dashboards.toml    aus dashboards.toml
+services:
+  grafene:
+    build: ./src
+    image: grafene
+    container_name: grafene
+    mem_limit: 64m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      # Den Ordner einbinden, nicht einzelne Dateien: Editoren ersetzen Dateien beim
+      # Speichern, das kaeme sonst nicht im Container an
+      - ./config:/config:ro
+    networks:
+      - proxy
+      - monitoring
+    restart: unless-stopped
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+networks:
+  proxy:
+    external: true
+  monitoring:
+    external: true
