@@ -274,7 +274,7 @@ fn on_resize(canvas: NodeRef<html::Canvas>, run: impl Fn() + 'static) {
 
 #[component]
 pub fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Box<[Curve]>>, line_width: f32) -> impl IntoView {
-    let dark = expect_context::<crate::Dark>().0;
+    let dark = expect_context::<crate::theme::Dark>().0;
     let canvas = NodeRef::<html::Canvas>::new();
     let surface = StoredValue::new_local(None);
     let draw = StoredValue::new_local(move || {

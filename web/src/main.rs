@@ -1,15 +1,18 @@
 mod chart;
 mod colors;
+mod login;
 mod panel;
 mod plot;
+mod theme;
 mod title;
 
 use gloo_net::http::{Request, Response};
-use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, Login, RANGES, Target};
+use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, RANGES, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
+use login::LoginForm;
 use std::time::Duration;
+use theme::{ThemeSwitch, watch_theme};
 use title::{MenuAt, Page, Title, hint, open_menu};
-use wasm_bindgen::{JsCast, prelude::Closure};
 
 /// Abstaende der Aktualisierung in Sekunden, 0 = nur von Hand
 const INTERVALS: [(u64, &str); 6] = [
@@ -65,46 +68,6 @@ async fn get<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, Failure> {
     }
 }
 
-/// Ob die Seite gerade dunkel ist, egal ob vom System oder vom Schalter
-#[derive(Clone, Copy)]
-pub struct Dark(pub RwSignal<bool>);
-
-const THEME: &str = "data-theme";
-
-fn chosen_theme() -> Option<String> {
-    document().document_element()?.get_attribute(THEME)
-}
-
-fn watch_theme() -> Dark {
-    let system = window()
-        .match_media("(prefers-color-scheme: dark)")
-        .ok()
-        .flatten();
-    let is_dark = {
-        let system = system.clone();
-        move || match chosen_theme() {
-            Some(theme) => theme == "dark",
-            None => system.as_ref().is_some_and(|s| s.matches()),
-        }
-    };
-    let dark = RwSignal::new(is_dark());
-    // Leiste des Browsers wie die Kopfzeile, siehe --surface in style.css
-    Effect::new(move || {
-        let color = if dark.get() { "#191919" } else { "#fff" };
-        if let Ok(Some(meta)) = document().query_selector("meta[name=theme-color]") {
-            let _ = meta.set_attribute("content", color);
-        }
-    });
-    if let Some(system) = system {
-        let changed = Closure::<dyn FnMut()>::new(move || dark.set(is_dark()));
-        system.set_onchange(Some(changed.as_ref().unchecked_ref()));
-        // Gilt, solange die Seite offen ist. Das Objekt muss dafuer ebenfalls leben bleiben
-        changed.forget();
-        std::mem::forget(system);
-    }
-    Dark(dark)
-}
-
 #[component]
 fn App() -> impl IntoView {
     provide_context(watch_theme());
@@ -130,48 +93,6 @@ fn App() -> impl IntoView {
             </div>
         }
         .into_any(),
-    }
-}
-
-#[component]
-fn LoginForm(done: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoView {
-    let password = RwSignal::new(String::new());
-    let error = RwSignal::new(None::<&str>);
-    let busy = RwSignal::new(false);
-    let submit = move |event: ev::SubmitEvent| {
-        event.prevent_default();
-        if busy.get_untracked() {
-            return;
-        }
-        busy.set(true);
-        spawn_local(async move {
-            let body = Login {
-                password: password.get_untracked(),
-            };
-            let status = match Request::post("/api/login").json(&body) {
-                Ok(request) => request.send().await.map(|r| r.status()).unwrap_or(0),
-                Err(_) => 0,
-            };
-            busy.set(false);
-            match status {
-                204 => done(),
-                401 => error.set(Some("Falsches Passwort")),
-                429 => error.set(Some("Zu viele Versuche, bitte kurz warten")),
-                _ => error.set(Some("Server nicht erreichbar")),
-            }
-        });
-    };
-    view! {
-        <form class="login" on:submit=submit>
-            <h1>"grafene"</h1>
-            <label>
-                "Passwort"
-                <input type="password" autocomplete="current-password" autofocus required
-                    on:input=move |e| password.set(event_target_value(&e)) />
-            </label>
-            {move || error.get().map(|e| view! { <div role="alert">{e}</div> })}
-            <button class="primary" disabled=move || busy.get()>"Anmelden"</button>
-        </form>
     }
 }
 
@@ -439,33 +360,5 @@ fn SectionTitle(page: Page, row: usize) -> impl IntoView {
                 <h2 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu)>{title}</h2>
             </Title>
         </div>
-    }
-}
-
-/// Folgt dem System, bis man ihn umlegt. start.js stellt die Wahl beim Laden wieder her
-#[component]
-fn ThemeSwitch() -> impl IntoView {
-    let dark = expect_context::<Dark>().0;
-    let toggle = move |_| {
-        let new = !dark.get_untracked();
-        let name = if new { "dark" } else { "light" };
-        if let Some(root) = document().document_element() {
-            let _ = root.set_attribute(THEME, name);
-        }
-        save_setting("theme", name);
-        dark.set(new);
-    };
-    view! {
-        <button class="switch" role="switch" title="Dunkle Darstellung" aria-label="Dunkle Darstellung"
-            aria-checked=move || dark.get().to_string() on:click=toggle>
-            // Gezeichnet statt als Schriftzeichen, die sitzen je nach Schriftart nicht mittig
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="4.5" />
-                <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-            </svg>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z" />
-            </svg>
-        </button>
     }
 }
