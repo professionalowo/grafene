@@ -2,6 +2,7 @@
 pub mod format;
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Auswaehlbare Zeitraeume: Sekunden und Beschriftung
 pub const RANGES: [(u32, &str); 5] = [
@@ -27,8 +28,8 @@ pub struct Login {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BoardInfo {
-    pub uid: String,
-    pub title: String,
+    pub uid: Arc<str>,
+    pub title: Arc<str>,
 }
 
 /// Was umbenannt wird, gezaehlt ab 0 in der Reihenfolge der Datei
@@ -120,7 +121,7 @@ impl Color {
 /// Ein Dashboard samt Messwerten
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Board {
-    pub uid: String,
+    pub uid: Arc<str>,
     pub grid: Grid,
     pub rows: Box<[Row]>,
     /// Gesetzt, wenn dashboards.toml fehlerhaft ist und der letzte gueltige Stand gezeigt wird
@@ -146,15 +147,15 @@ impl Grid {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Row {
-    pub title: String,
+    pub title: Arc<str>,
     pub panels: Box<[Panel]>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Panel {
     pub kind: Kind,
-    pub title: String,
-    pub desc: String,
+    pub title: Arc<str>,
+    pub desc: Arc<str>,
     /// Breite in 24steln, Hoehe in Rastereinheiten (wie bei Grafana)
     pub size: Size<u8>,
     pub unit: Unit,

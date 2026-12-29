@@ -2,6 +2,7 @@ use crate::{View, plot::Position};
 use gloo_net::http::Request;
 use grafene_shared::{Board, Rename, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
+use std::sync::Arc;
 use wasm_bindgen::JsCast;
 
 /// Was alle Teile der Seite gemeinsam brauchen
@@ -41,7 +42,7 @@ impl Page {
     }
 
     /// Das angezeigte Dashboard
-    pub fn uid(self) -> Signal<String> {
+    pub fn uid(self) -> Signal<Arc<str>> {
         let board = self.board;
         Signal::derive(move || {
             board.with(|b| b.as_ref().map(|b| b.uid.clone()).unwrap_or_default())
@@ -94,11 +95,11 @@ pub fn hint(page: Page, text: &'static str) -> impl Fn() -> Option<&'static str>
 #[component]
 pub fn Title(
     page: Page,
-    #[prop(into)] uid: Signal<String>,
+    #[prop(into)] uid: Signal<Arc<str>>,
     target: Target,
-    #[prop(into)] title: Signal<String>,
+    #[prop(into)] title: Signal<Arc<str>>,
     /// Uebernimmt den neuen Namen in die Anzeige
-    saved: Callback<String>,
+    saved: Callback<Arc<str>>,
     menu: MenuAt,
     children: ChildrenFn,
 ) -> impl IntoView {
@@ -146,7 +147,7 @@ pub fn Title(
             }
             match result {
                 Ok(()) => {
-                    saved.run(change.new);
+                    saved.run(change.new.into());
                     close();
                     page.refresh.run(());
                 }
@@ -175,7 +176,7 @@ pub fn Title(
                 <div class="menu" role="menu" style=format!("left: min({x}px, 100vw - 150px); top: min({y}px, 100vh - 50px)")
                     on:keydown=move |e| if e.key() == "Escape" || e.key() == "Tab" { menu.close() }>
                     <button node_ref=entry role="menuitem"
-                        on:click=move |_| { menu.close(); editing.set(Some(title.get_untracked())) }>"Umbenennen"</button>
+                        on:click=move |_| { menu.close(); editing.set(Some(title.get_untracked().to_string())) }>"Umbenennen"</button>
                 </div>
             })}
         }

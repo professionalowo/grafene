@@ -191,7 +191,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
         let wanted = hash();
         boards.with_untracked(|b| {
             b.iter()
-                .find(|b| b.uid == wanted)
+                .find(|b| *b.uid == *wanted)
                 .or(b.first())
                 .map(|b| b.uid.clone())
         })

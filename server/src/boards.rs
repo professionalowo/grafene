@@ -19,26 +19,51 @@ const BUILT_IN: &str = include_str!("../../dashboards.toml");
 pub struct Boards {
     /// Container mit fester Farbe
     #[serde(default)]
-    pub containers: Box<[String]>,
+    pub containers: Box<[Container]>,
     #[serde(rename = "dashboard")]
     pub list: Box<[Board]>,
 }
 
 impl Boards {
     fn position(&self, uid: &str) -> Option<usize> {
-        self.list.iter().position(|b| b.uid == uid)
+        self.list.iter().position(|b| *b.uid == *uid)
     }
 
     pub fn find(&self, uid: &str) -> Option<&Board> {
-        self.list.iter().find(|b| b.uid == uid)
+        self.list.iter().find(|b| *b.uid == *uid)
     }
 }
 
+/// Name eines Docker-Containers. Nur erlaubte Zeichen, weil er in die Abfragen eingesetzt wird
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(try_from = "Box<str>")]
+pub struct Container(Box<str>);
+
+impl TryFrom<Box<str>> for Container {
+    type Error = String;
+
+    fn try_from(name: Box<str>) -> Result<Self, String> {
+        let allowed = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
+        if name.is_empty() || !name.bytes().all(allowed) {
+            return Err(format!("\"{name}\" ist kein gueltiger Containername"));
+        }
+        Ok(Self(name))
+    }
+}
+
+impl Container {
+    pub const fn name(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Texte liegen als Arc<str> oder Box<str> vor, weil sie sich nach dem Laden nicht mehr aendern.
+/// Arc, wo die Antwort an den Browser denselben Text mitbenutzt
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Board {
-    pub uid: String,
-    pub title: String,
+    pub uid: Arc<str>,
+    pub title: Arc<str>,
     #[serde(rename = "row")]
     pub rows: Box<[Row]>,
 }
@@ -46,7 +71,7 @@ pub struct Board {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Row {
-    pub title: String,
+    pub title: Arc<str>,
     #[serde(rename = "panel")]
     pub panels: Box<[Panel]>,
 }
@@ -56,11 +81,11 @@ pub struct Row {
 pub struct Panel {
     #[serde(rename = "type")]
     pub kind: Kind,
-    pub title: String,
+    pub title: Arc<str>,
     #[serde(default)]
-    pub desc: String,
-    query: Option<String>,
-    legend: Option<String>,
+    pub desc: Arc<str>,
+    query: Option<Box<str>>,
+    legend: Option<Box<str>>,
     color: Option<Color>,
     /// Nach dem Laden immer gefuellt, auch wenn in der Datei nur `query` steht
     #[serde(default)]
@@ -82,15 +107,15 @@ pub struct Panel {
     pub by_container: bool,
     /// Farbe nach Beschriftung, fuer Abfragen mit mehreren Kurven
     #[serde(default)]
-    pub colors: HashMap<String, Color>,
+    pub colors: HashMap<Box<str>, Color>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
-    pub query: String,
+    pub query: Box<str>,
     #[serde(default)]
-    pub legend: String,
+    pub legend: Box<str>,
     pub color: Option<Color>,
 }
 
@@ -135,7 +160,9 @@ impl Panel {
     fn prepare(&mut self, containers: &str) -> Result<(), &'static str> {
         self.collect_queries()?;
         for q in &mut self.queries {
-            q.query = q.query.replace("$containers", containers);
+            if q.query.contains("$containers") {
+                q.query = q.query.replace("$containers", containers).into();
+            }
         }
         self.check_colors()?;
         self.check_limits()?;
@@ -202,7 +229,8 @@ fn parse(text: &str) -> Result<Boards, String> {
     if boards.containers.len() > 8 {
         return Err("containers: hoechstens 8, mehr Farben sind nicht unterscheidbar".into());
     }
-    let containers = boards.containers.join("|");
+    let names: Vec<_> = boards.containers.iter().map(Container::name).collect();
+    let containers = names.join("|");
     let mut uids = HashSet::new();
     for board in &mut boards.list {
         let uid = &board.uid;
@@ -213,7 +241,7 @@ fn parse(text: &str) -> Result<Boards, String> {
         {
             return Err(format!("uid \"{uid}\": nur a-z, 0-9, - und _ erlaubt"));
         }
-        if !uids.insert(uid.as_str()) {
+        if !uids.insert(uid.clone()) {
             return Err(format!("uid \"{uid}\" ist doppelt"));
         }
         for panel in board.rows.iter_mut().flat_map(|r| &mut r.panels) {
@@ -300,7 +328,7 @@ fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<String, String> 
         .rows
         .get(change.row)
         .and_then(|r| r.panels.get(change.index))
-        .filter(|p| p.title == change.title)
+        .filter(|p| *p.title == *change.title)
         .ok_or(CHANGED)?;
     let mut doc = parse_document(text)?;
     if panel.by_container {
@@ -325,20 +353,20 @@ fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<String, String> 
 /// Der Platz in der Liste ist die Farbe: mit dem bisherigen Besitzer tauschen
 fn swap_containers(
     doc: &mut DocumentMut,
-    names: &[String],
+    containers: &[Container],
     change: &Recolor,
 ) -> Result<(), &'static str> {
-    let from = names
+    let from = containers
         .iter()
-        .position(|name| *name == change.series)
+        .position(|c| c.name() == change.series)
         .ok_or("Nur Container aus der Liste containers haben eine eigene Farbe")?;
     let to = Color::auto()
         .position(|color| Some(color) == change.color)
-        .filter(|to| *to < names.len())
+        .filter(|to| *to < containers.len())
         .ok_or("Diese Farbe ist erst frei, wenn mehr Container in der Liste stehen")?;
     let items = doc["containers"].as_array_mut().ok_or(CHANGED)?;
-    for (place, name) in [(from, &names[to]), (to, &names[from])] {
-        set_value(items.get_mut(place).ok_or(CHANGED)?, name);
+    for (place, container) in [(from, &containers[to]), (to, &containers[from])] {
+        set_value(items.get_mut(place).ok_or(CHANGED)?, container.name());
     }
     Ok(())
 }
@@ -542,7 +570,7 @@ mod tests {
     fn felder() {
         let b = panel("query = 'x{name=~\"$containers\"}'\nwarn_below = 600").unwrap();
         let p = &b.list[0].rows[0].panels[0];
-        assert_eq!(p.queries[0].query, "x{name=~\"a|b\"}");
+        assert_eq!(&*p.queries[0].query, "x{name=~\"a|b\"}");
         assert_eq!(
             *p.steps(),
             [
@@ -592,6 +620,24 @@ mod tests {
     }
 
     #[test]
+    fn containernamen() {
+        let read = |name: &str| Container::try_from(Box::from(name));
+        assert_eq!(
+            read("node-exporter_1.a").unwrap().name(),
+            "node-exporter_1.a"
+        );
+        for bad in ["", "a|b", "a\"}", "a b", "ä"] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
+        let text = BUILT_IN.replacen("containers = [\"", "containers = [\".*", 1);
+        assert!(
+            parse(&text)
+                .unwrap_err()
+                .contains("kein gueltiger Containername")
+        );
+    }
+
+    #[test]
     fn umbenennen() {
         let text = "# oben\n[[dashboard]]\nuid = 'x'\ntitle = 'X'\n[[dashboard.row]]\ntitle = 'R'\n[[dashboard.row.panel]]\ntype  = 'stat'\ntitle = 'P' # Kommentar\nquery = 'q'\n";
         let change = |old: &str, new: &str| Rename {
@@ -601,7 +647,7 @@ mod tests {
         };
         let new = set_title(text, "x", &change("P", " CPU \"neu\" ")).unwrap();
         assert_eq!(
-            parse(&new).unwrap().list[0].rows[0].panels[0].title,
+            &*parse(&new).unwrap().list[0].rows[0].panels[0].title,
             "CPU \"neu\""
         );
         // Alle anderen Zeilen unveraendert, der Kommentar bleibt stehen
@@ -757,12 +803,12 @@ by_container = true
         let old = store.get().boards.list[0].rows[0].panels[1].title.clone();
         let change = Rename {
             target: Target::Panel { row: 0, index: 1 },
-            old: old.clone(),
+            old: old.to_string(),
             new: "Umbenannt".into(),
         };
         store.rename("uebersicht", &change).unwrap();
         let Current { boards, error } = store.get();
-        assert!(boards.list[0].rows[0].panels[1].title == "Umbenannt" && error.is_none());
+        assert!(*boards.list[0].rows[0].panels[1].title == *"Umbenannt" && error.is_none());
         let saved = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
             saved.replacen("title = \"Umbenannt\"", &format!("title = \"{old}\""), 1),

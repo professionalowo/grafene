@@ -1,5 +1,5 @@
 //! Fragt Prometheus ab und fuellt die Dashboards mit Werten.
-use crate::boards;
+use crate::boards::{self, Container};
 use futures_util::future::{join_all, try_join, try_join_all};
 use grafene_shared::{Board, Color, Data, Grid, Kind, Panel, Reading, Row, Series};
 use serde::{Deserialize, Deserializer, de::Visitor};
@@ -31,7 +31,7 @@ pub struct Prometheus {
 /// Worauf sich alle Abfragen eines Dashboards beziehen
 #[derive(Clone, Copy)]
 struct Scope<'a> {
-    containers: &'a [String],
+    containers: &'a [Container],
     now: i64,
     grid: Grid,
 }
@@ -212,7 +212,7 @@ impl Prometheus {
         .await
     }
 
-    pub async fn board(&self, def: &boards::Board, containers: &[String], range: u32) -> Board {
+    pub async fn board(&self, def: &boards::Board, containers: &[Container], range: u32) -> Board {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -335,7 +335,7 @@ fn fix_colors(series: &mut [Series], def: &boards::Panel, query: &boards::Query)
     // Mehrere Kurven in derselben Farbe waeren nicht zu unterscheiden
     let color = query.color.filter(|_| series.len() == 1);
     for s in series {
-        if let Some(color) = def.colors.get(&s.name).copied().or(color) {
+        if let Some(color) = def.colors.get(s.name.as_str()).copied().or(color) {
             s.color = color;
             s.fixed = true;
         }
@@ -368,12 +368,12 @@ fn points(values: Option<&RawValue>, grid: Grid) -> serde_json::Result<Box<[Opti
 }
 
 /// Feste Farbe je Dienst, alle anderen Container werden zu einer grauen Kurve addiert
-fn fold_containers(series: Vec<Series>, containers: &[String], len: usize) -> Vec<Series> {
+fn fold_containers(series: Vec<Series>, containers: &[Container], len: usize) -> Vec<Series> {
     let mut known = vec![];
     let mut rest: Option<Series> = None;
     for mut s in series {
         let mut places = containers.iter().zip(Color::auto());
-        if let Some((_, color)) = places.find(|(name, _)| **name == s.name) {
+        if let Some((_, color)) = places.find(|(c, _)| c.name() == s.name) {
             s.color = color;
             known.push(s);
             continue;
@@ -492,7 +492,7 @@ mod tests {
                 s("pihole", None),
                 s("jellyfin", None),
             ],
-            &["jellyfin".into(), "pihole".into()],
+            &["jellyfin", "pihole"].map(|name| Container::try_from(Box::from(name)).unwrap()),
             2,
         );
         let names: Vec<_> = out.iter().map(|s| (s.name.as_str(), s.color)).collect();

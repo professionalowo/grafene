@@ -10,7 +10,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Panel>) -> im
     let error = RwSignal::new(None::<String>);
     let pick = move |query: usize, series: String, color: Option<Color>| {
         let uid = page.uid().get_untracked();
-        let title = panel.with_untracked(|p| p.title.clone());
+        let title = panel.with_untracked(|p| p.title.to_string());
         spawn_local(async move {
             let change = Recolor {
                 row,

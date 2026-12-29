@@ -10,7 +10,8 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 grafene-shared = { path = "shared" }
-serde = { version = "1", features = ["derive"] }
+# rc: Arc<str> in den gemeinsamen Typen
+serde = { version = "1", features = ["derive", "rc"] }
 
 [profile.release]
 lto = true
