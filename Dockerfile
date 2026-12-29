@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-FROM rust:1.100-alpine AS base
+# Gebaut wird immer auf der eigenen Architektur, nur das Ergebnis ist fuer --platform
+FROM --platform=$BUILDPLATFORM rust:1.100-alpine AS base
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 
@@ -25,10 +26,19 @@ RUN wasm-opt -Oz --strip-debug --strip-producers -o /www/opt.wasm /www/grafene_w
     gzip -9k /www/*
 
 FROM base AS server
+ARG TARGETARCH
+RUN case "$TARGETARCH" in arm64) arch=aarch64 ;; amd64) arch=x86_64 ;; *) exit 1 ;; esac && \
+    echo "$arch-unknown-linux-musl" > /target && rustup target add "$(cat /target)"
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target,id=grafene-server \
-    cargo build --locked --release -p grafene && cp target/release/grafene /grafene
+    target=$(cat /target) && \
+    # Fuer die fremde Architektur reicht der Linker von Rust, ohne eigenen Cross-Compiler
+    if [ "$(rustc -vV | sed -n 's/host: //p')" != "$target" ]; then \
+        export "CARGO_TARGET_$(echo "$target" | tr a-z- A-Z_)_LINKER=rust-lld"; \
+    fi && \
+    cargo build --locked --release -p grafene --target "$target" && \
+    cp "target/$target/release/grafene" /grafene
 
 # Nur das statisch gelinkte Programm und die Webseite, keine Shell
 FROM scratch
