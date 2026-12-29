@@ -77,11 +77,11 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     }
 
     view! {
-        <article node_ref=article class=format!("panel {:?}", head.kind) on:contextmenu=open_menu(page, menu)
+        <article node_ref=article class=format!("panel {:?}", head.kind)
             style=format!("grid-column: span {}; min-height: {}px", head.size.width, u32::from(head.size.height) * 32)>
             <div class="head">
                 <Title page uid=page.uid() target=Target::Panel { row, index } title saved menu>
-                    <h3 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu)>{title}</h3>
+                    <h3 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu) on:contextmenu=open_menu(page, menu)>{title}</h3>
                 </Title>
                 {matches!(head.kind, Kind::Chart | Kind::Stat).then(|| view! { <ColorMenu page row index panel /> })}
                 {(!head.desc.is_empty()).then(|| view! {

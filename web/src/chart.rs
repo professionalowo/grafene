@@ -350,8 +350,8 @@ fn Lines(
     };
 
     view! {
-        // Langes Druecken liest Werte ab und soll nicht das Menue des Panels oeffnen
-        <div class="chart" on:contextmenu=move |e| if is_touch(&e) { e.prevent_default(); e.stop_propagation() }>
+        // Langes Druecken liest Werte ab und soll nicht das Menue des Browsers oeffnen
+        <div class="chart" on:contextmenu=move |e| if is_touch(&e) { e.prevent_default() }>
             <div class="yaxis">
                 <div class="size">{widest}</div>
                 {labels.iter().map(|(p, text)| view! { <span style=format!("bottom: {p:.2}%")>{text.clone()}</span> }).collect_view()}

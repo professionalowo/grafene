@@ -193,9 +193,9 @@ fn SectionTitle(page: Page, row: usize) -> impl IntoView {
     });
     let menu = MenuAt::closed();
     view! {
-        <div class="section" on:contextmenu=open_menu(page, menu)>
+        <div class="section">
             <Title page uid=page.uid() target=Target::Row(row) title saved menu>
-                <h2 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu)>{title}</h2>
+                <h2 tabindex="0" class:editable=page.editable() title=hint(page, "Klick oder Rechtsklick zum Umbenennen") on:click=open_menu(page, menu) on:contextmenu=open_menu(page, menu)>{title}</h2>
             </Title>
         </div>
     }
