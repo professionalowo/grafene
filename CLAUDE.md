@@ -11,6 +11,10 @@ grafene is a small Prometheus dashboard, all in Rust: axum on the server, Leptos
   Older code is still partly German; write new and changed code in English.
 - Exception: text shown to the user in the web interface stays German. This includes the messages of
   `EditError` and `PrometheusError` and the config errors from `boards`, which the browser displays.
+- Write a comment only when the code cannot be understood correctly without it. Never explain what the code
+  already shows; prefer a better name or type.
+- Never use a comment to justify a quick fix or workaround, because it invites copying. Solve the problem
+  properly, or raise it with the user instead of leaving it in the code.
 - `README.md` and commit messages are German.
 
 ## Commands
