@@ -19,6 +19,48 @@ pub struct Curve {
     pub runs: Vec<Vec<Point>>,
 }
 
+/// Welche Kurve liegt an dieser Stelle? `at` und `size` in CSS-Pixeln, gemessen von oben links.
+/// Zuerst zaehlt die naechste Linie, danach die Flaeche, in der die Stelle liegt
+pub fn hit(curves: &[Curve], at: (f32, f32), size: (f32, f32)) -> Option<usize> {
+    const REACH: f32 = 8.0;
+    let distance = |a: &Point, z: &Point| {
+        let (ax, ay) = (a.x * size.0 - at.0, a.y * size.1 - at.1);
+        let (dx, dy) = ((z.x - a.x) * size.0, (z.y - a.y) * size.1);
+        let along = -(ax * dx + ay * dy) / (dx * dx + dy * dy).max(1e-6);
+        let along = along.clamp(0.0, 1.0);
+        (ax + dx * along).hypot(ay + dy * along)
+    };
+    let inside = |a: &Point, z: &Point| {
+        let share = (at.0 / size.0 - a.x) / (z.x - a.x);
+        let mix = |from: f32, to: f32| (from + (to - from) * share) * size.1;
+        (0.0..=1.0).contains(&share) && (mix(a.y, z.y)..=mix(a.floor, z.floor)).contains(&at.1)
+    };
+    // Die letzte Kurve liegt obenauf und gewinnt bei Gleichstand
+    let top_down = || curves.iter().enumerate().rev();
+    top_down()
+        .filter_map(|(i, curve)| {
+            let segments = curve.runs.iter().flat_map(|run| {
+                let single = run.first().filter(|_| run.len() == 1).map(|p| (p, p));
+                single.into_iter().chain(run.iter().zip(&run[1..]))
+            });
+            let nearest = segments
+                .map(|(a, z)| distance(a, z))
+                .min_by(f32::total_cmp)?;
+            (nearest <= REACH).then_some((i, nearest))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+        .or_else(|| {
+            top_down()
+                .filter(|(_, curve)| curve.fill > 0.0)
+                .find(|(_, curve)| {
+                    let mut pairs = curve.runs.iter().flat_map(|run| run.windows(2));
+                    pairs.any(|pair| inside(&pair[0], &pair[1]))
+                })
+                .map(|(i, _)| i)
+        })
+}
+
 /// Ueberstand der Zeichenflaeche in CSS-Pixeln, damit Linien am Rand nicht halbiert werden
 const PAD: f32 = 2.0;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
@@ -274,9 +316,8 @@ fn parse_rgb(text: &str) -> [f32; 3] {
 
 /// Zeichnet die Kurven, die erste zuunterst
 #[component]
-pub fn Plot(curves: Vec<Curve>, line_width: f32) -> impl IntoView {
+pub fn Plot(curves: StoredValue<Vec<Curve>>, line_width: f32) -> impl IntoView {
     let renderer = expect_context::<RendererSignal>();
-    let curves = StoredValue::new(curves);
     move || match renderer.get() {
         Renderer::Starting => ().into_any(),
         Renderer::WebGpu(gpu) => view! { <GpuPlot gpu curves line_width /> }.into_any(),

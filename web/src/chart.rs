@@ -1,5 +1,5 @@
 //! Diagramme: Achsen, Legende und Tooltip als HTML, die Kurven selbst zeichnet plot.rs.
-use crate::plot::{Curve, Plot, Point};
+use crate::plot::{Curve, Plot, Point, hit};
 use grafene_shared::{
     Grid, Panel, Series,
     format::{format, ticks},
@@ -152,6 +152,9 @@ pub fn Chart(
         }
         only.set(new);
     };
+    // Bei nur einer Kurve gibt es nichts auszuwaehlen
+    let choose = (panel.data.series.len() > 1)
+        .then(|| Callback::new(move |(name, several): (String, bool)| click(&name, several)));
     let legend = (panel.data.series.len() > 1).then(|| {
         let items = panel.data.series.iter().map(|s| {
             let current = s
@@ -182,7 +185,7 @@ pub fn Chart(
                 panel.data.series.retain(|s| shown.contains(&s.name));
             }
         });
-        view! { <Lines panel grid hover /> }
+        view! { <Lines panel grid hover choose /> }
     };
     view! {
         {lines}
@@ -191,7 +194,12 @@ pub fn Chart(
 }
 
 #[component]
-fn Lines(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl IntoView {
+fn Lines(
+    panel: Panel,
+    grid: Grid,
+    hover: RwSignal<Option<usize>>,
+    choose: Option<Callback<(String, bool)>>,
+) -> impl IntoView {
     let Panel {
         unit,
         stacked,
@@ -224,6 +232,34 @@ fn Lines(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl IntoV
     // darunter, muss die untere sichtbar bleiben
     let mut curves = curves(&series, grid, stacked, |v| 1.0 - share(v));
     curves.reverse();
+    let curves = StoredValue::new(curves);
+    let names: Vec<_> = series.iter().rev().map(|s| s.name.clone()).collect();
+    // Die Kurve unter der Maus, ein Klick waehlt sie aus wie in der Legende
+    let near = RwSignal::new(None::<String>);
+    let find = move |e: &web_sys::MouseEvent| {
+        choose?;
+        // Beim Tippen geht das Ablesen vor, dort waehlt man ueber die Legende
+        if let Some(pointer) = e.dyn_ref::<web_sys::PointerEvent>()
+            && pointer.pointer_type() == "touch"
+        {
+            return None;
+        }
+        let plot = e.current_target()?.dyn_into::<web_sys::Element>().ok()?;
+        let rect = plot.get_bounding_client_rect();
+        let at = (
+            (f64::from(e.client_x()) - rect.left()) as f32,
+            (f64::from(e.client_y()) - rect.top()) as f32,
+        );
+        let size = (rect.width() as f32, rect.height() as f32);
+        let index = curves.with_value(|c| hit(c, at, size))?;
+        names.get(index).cloned()
+    };
+    let find = StoredValue::new(find);
+    let pick = move |e: ev::MouseEvent| {
+        if let (Some(choose), Some(name)) = (choose, find.with_value(|find| find(&e))) {
+            choose.run((name, e.ctrl_key() || e.meta_key() || e.shift_key()));
+        }
+    };
 
     let labels: Vec<_> = ticks
         .iter()
@@ -234,6 +270,10 @@ fn Lines(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl IntoV
         .map(|l| l.1.clone())
         .max_by_key(|l| l.chars().count());
     let point = move |e: ev::PointerEvent| {
+        let found = find.with_value(|find| find(&e));
+        if near.with_untracked(|near| *near != found) {
+            near.set(found);
+        }
         let Some(target) = e
             .current_target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
@@ -269,8 +309,12 @@ fn Lines(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl IntoV
         let rows = rows
             .into_iter()
             .map(|(value, color, name)| {
+                let marked = {
+                    let name = name.clone();
+                    move || near.with(|near| near.as_ref() == Some(&name))
+                };
                 view! {
-                    <span class="key">{swatch(color, false)}{name}</span>
+                    <span class="key" class:near=marked>{swatch(color, false)}{name}</span>
                     <b>{format(value, unit, None)}</b>
                 }
             })
@@ -296,10 +340,10 @@ fn Lines(panel: Panel, grid: Grid, hover: RwSignal<Option<usize>>) -> impl IntoV
                 <div class="size">{widest}</div>
                 {labels.iter().map(|(p, text)| view! { <span style=format!("bottom: {p:.2}%")>{text.clone()}</span> }).collect_view()}
             </div>
-            <div class="plot" tabindex="0" role="img"
+            <div class="plot" class:pick=move || near.with(Option::is_some) on:click=pick tabindex="0" role="img"
                 aria-label=format!("{}, Pfeiltasten zeigen einzelne Werte", panel.title)
                 on:pointermove=point on:pointerdown=point
-                on:pointerleave=move |_| hover.set(None) on:blur=move |_| hover.set(None) on:keydown=key>
+                on:pointerleave=move |_| { hover.set(None); near.set(None) } on:blur=move |_| hover.set(None) on:keydown=key>
                 {labels.iter().map(|(p, _)| view! { <div class="gridline" style=format!("bottom: {p:.2}%")></div> }).collect_view()}
                 <Plot curves line_width=2.0 />
                 {time_labels(grid).into_iter().map(|(p, text)| view! {
@@ -334,11 +378,11 @@ pub fn Sparkline(series: Series) -> impl IntoView {
             floor: 1.0,
         })
     });
-    let curves = vec![Curve {
+    let curves = StoredValue::new(vec![Curve {
         color,
         fill: 0.0,
         runs: vec![run.collect()],
-    }];
+    }]);
     view! { <div class="spark"><Plot curves line_width=1.5 /></div> }
 }
 
