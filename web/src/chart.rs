@@ -5,6 +5,7 @@ use crate::{
 use grafene_shared::{Color, Grid, Panel, Series, Size, format::format};
 use itertools::Itertools;
 use leptos::{ev, prelude::*};
+use smallvec::smallvec;
 use std::sync::Arc;
 use wasm_bindgen::JsCast;
 
@@ -372,7 +373,7 @@ pub fn sparkline(series: &Series) -> impl IntoView + use<> {
     let curves = StoredValue::new(Box::from([Curve {
         color: series.color,
         fill: 0.0,
-        runs: Box::from([run.collect()]),
+        runs: smallvec![run.collect()],
     }]));
     view! { <div class="spark"><Plot curves line_width=1.5 /></div> }
 }

@@ -1,4 +1,5 @@
 use grafene_shared::{Color, Size};
+use smallvec::SmallVec;
 
 /// x and y run from 0 to 1, y downwards. `floor` is the lower edge of the area
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,7 +14,7 @@ pub struct Curve {
     /// Opacity of the area, 0 draws only the line
     pub fill: f32,
     /// Connected parts, values are missing in between
-    pub runs: Box<[Box<[Point]>]>,
+    pub runs: SmallVec<[Box<[Point]>; 1]>,
 }
 
 /// Measured from the top left, in CSS pixels or as a share from 0 to 1
@@ -134,6 +135,7 @@ pub fn hit(curves: &[Curve], at: Position, size: Size) -> Option<usize> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use smallvec::smallvec;
 
     pub(in crate::plot) const SIZE: Size = Size {
         width: 100.0,
@@ -145,7 +147,7 @@ pub(super) mod tests {
         Curve {
             color: Color::Blue,
             fill,
-            runs: Box::from([Box::from([point(0.0), point(0.5), point(1.0)])]),
+            runs: smallvec![Box::from([point(0.0), point(0.5), point(1.0)])],
         }
     }
 
@@ -203,7 +205,7 @@ pub(super) mod tests {
             floor: 1.0,
         };
         let curve = Curve {
-            runs: Box::from([Box::from([point])]),
+            runs: smallvec![Box::from([point])],
             ..flat(0.0, 1.0, 0.0)
         };
         assert!(curve.pairs().eq([(&point, &point)]));
