@@ -1,5 +1,5 @@
 [workspace]
-members = ["shared", "server"]
+members = ["shared", "server", "web"]
 default-members = ["server"]
 resolver = "3"
 
