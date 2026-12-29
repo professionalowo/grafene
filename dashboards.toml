@@ -1,0 +1,683 @@
+# Die Dashboards von grafene. Aenderungen gelten sofort, ohne Neustart.
+# Neue Dashboards erscheinen nach dem Neuladen der Seite in der Navigation.
+#
+# Panel-Felder:
+#   type       stat (Zahl), state (OK/AUS bei 1/0), gauge (Tacho), bars (Balken), chart (Verlauf)
+#   title      Ueberschrift
+#   desc       Erklaerung hinter dem Info-Symbol (optional)
+#   query      PromQL. $rate = passendes Zeitfenster fuer rate(), $containers = Liste unten als Regex
+#   legend     Beschriftung, {{name}} setzt das Label "name" ein (optional)
+#   queries    statt query/legend, wenn mehrere Abfragen in ein Panel sollen
+#   unit       short, percent, celsius, bytes, bytes_per_sec, bits_per_sec, seconds, hertz, per_sec
+#   decimals   feste Nachkommastellen (optional)
+#   min, max   Grenzen der Skala (optional)
+#   warn, critical               ab diesem Wert gelb bzw. rot (optional)
+#   warn_below, critical_below   unter diesem Wert gelb bzw. rot (optional)
+#   w, h       Breite (1-24) und Hoehe (1-40), sonst Standardgroesse je Typ
+#   stacked    Kurven stapeln
+#   by_container   feste Farbe je Container aus der Liste, alle anderen werden zu "Übrige" addiert
+
+# Hoechstens 8, die Reihenfolge bestimmt die Farbe
+containers = ["jellyfin", "pihole", "dnsdist", "nginx", "prometheus", "grafana", "gatus", "grafene"]
+
+
+# ======================================================================
+[[dashboard]]
+uid = "uebersicht"
+title = "Übersicht"
+
+[[dashboard.row]]
+title = "Auf einen Blick"
+
+[[dashboard.row.panel]]
+type = "state"
+title = "Dienste"
+desc = "Rot etwa 5 Minuten, nachdem ein Container gestoppt ist (bis zu 24 Stunden lang)"
+query = 'max by (name) (container_last_seen{name=~"$containers"} > bool (time() - 240)) or max by (name) (present_over_time(container_last_seen{name=~"$containers"}[1d])) * 0'
+legend = "{{name}}"
+
+[[dashboard.row.panel]]
+type = "gauge"
+title = "CPU"
+unit = "percent"
+decimals = 0
+min = 0
+max = 100
+warn = 70
+critical = 90
+query = '100 - avg(rate(node_cpu_seconds_total{mode="idle"}[$rate])) * 100'
+
+[[dashboard.row.panel]]
+type = "gauge"
+title = "RAM"
+unit = "percent"
+decimals = 0
+min = 0
+max = 100
+warn = 75
+critical = 90
+query = '100 - 100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes'
+
+[[dashboard.row.panel]]
+type = "gauge"
+title = "Chip"
+desc = "Ab 85 °C drosselt der Chip"
+unit = "celsius"
+decimals = 0
+min = 20
+max = 100
+warn = 70
+critical = 85
+query = 'max(node_thermal_zone_temp)'
+
+[[dashboard.row.panel]]
+type = "gauge"
+title = "SSD-Temperatur"
+desc = "Gesamtwert der SSD, Limit 84 °C"
+unit = "celsius"
+decimals = 0
+min = 20
+max = 100
+warn = 70
+critical = 80
+query = 'node_hwmon_temp_celsius{chip="nvme_nvme0",sensor="temp1"}'
+
+[[dashboard.row.panel]]
+type = "gauge"
+title = "SD-Karte belegt"
+unit = "percent"
+decimals = 0
+min = 0
+max = 100
+warn = 75
+critical = 90
+query = '100 * (node_filesystem_size_bytes{mountpoint="/"} - node_filesystem_free_bytes{mountpoint="/"}) / ((node_filesystem_size_bytes{mountpoint="/"} - node_filesystem_free_bytes{mountpoint="/"}) + node_filesystem_avail_bytes{mountpoint="/"})'
+
+[[dashboard.row.panel]]
+type = "gauge"
+title = "SSD belegt"
+unit = "percent"
+decimals = 0
+min = 0
+max = 100
+warn = 75
+critical = 90
+query = '100 * (node_filesystem_size_bytes{mountpoint="/mnt/ssd"} - node_filesystem_free_bytes{mountpoint="/mnt/ssd"}) / ((node_filesystem_size_bytes{mountpoint="/mnt/ssd"} - node_filesystem_free_bytes{mountpoint="/mnt/ssd"}) + node_filesystem_avail_bytes{mountpoint="/mnt/ssd"})'
+
+[[dashboard.row]]
+title = "Erreichbarkeit (Gatus)"
+
+[[dashboard.row.panel]]
+type = "state"
+title = "Letzte Prüfung"
+desc = "Webdienste jede Minute, DNS alle 5 Minuten"
+query = 'max by (name) (gatus_results_endpoint_success)'
+legend = "{{name}}"
+
+[[dashboard.row.panel]]
+type = "bars"
+title = "Uptime (24 h)"
+desc = "Zeiten, in denen der ganze Server aus war, zählen nicht mit"
+unit = "percent"
+decimals = 2
+min = 0
+max = 100
+query = 'sort(avg by (name) (avg_over_time(gatus_results_endpoint_success[24h])) * 100)'
+legend = "{{name}}"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Antwortzeit der Prüfungen"
+unit = "seconds"
+min = 0
+query = 'max by (name) (gatus_results_duration_seconds)'
+legend = "{{name}}"
+
+[[dashboard.row]]
+title = "Server"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Temperaturen"
+unit = "celsius"
+queries = [
+  { legend = "Chip", query = 'max(node_thermal_zone_temp)' },
+  { legend = "SSD", query = 'node_hwmon_temp_celsius{chip="nvme_nvme0",sensor="temp1"}' },
+]
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Lüfter und CPU"
+unit = "percent"
+min = 0
+max = 100
+queries = [
+  { legend = "Lüfter", query = 'node_hwmon_pwm{chip=~".*pwm.*fan.*"} / 255 * 100' },
+  { legend = "CPU", query = '100 - avg(rate(node_cpu_seconds_total{mode="idle"}[$rate])) * 100' },
+]
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Netzwerk (Kabel)"
+unit = "bits_per_sec"
+min = 0
+queries = [
+  { legend = "Empfangen", query = 'rate(container_network_receive_bytes_total{id="/",interface="enP3p49s0"}[$rate]) * 8' },
+  { legend = "Gesendet", query = 'rate(container_network_transmit_bytes_total{id="/",interface="enP3p49s0"}[$rate]) * 8' },
+]
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "CPU-Takt"
+unit = "hertz"
+min = 0
+queries = [
+  { legend = "sparsame Kerne", query = 'avg(node_cpu_scaling_frequency_hertz{cpu=~"[0-3]"})' },
+  { legend = "schnelle Kerne", query = 'avg(node_cpu_scaling_frequency_hertz{cpu=~"[4-7]"})' },
+]
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Wartezeit auf CPU, RAM und Platte (PSI)"
+desc = "Anteil der Zeit, in der mindestens ein Prozess warten musste. Dauerhaft über 10 % heißt: dort klemmt es"
+w = 24
+unit = "percent"
+min = 0
+queries = [
+  { legend = "CPU", query = 'rate(node_pressure_cpu_waiting_seconds_total[$rate]) * 100' },
+  { legend = "RAM", query = 'rate(node_pressure_memory_waiting_seconds_total[$rate]) * 100' },
+  { legend = "Platte", query = 'rate(node_pressure_io_waiting_seconds_total[$rate]) * 100' },
+]
+
+[[dashboard.row]]
+title = "Pi-hole"
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Queries (24 h)"
+decimals = 0
+query = 'pihole_dns_queries_today'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Blockiert"
+unit = "percent"
+decimals = 1
+query = 'pihole_ads_percentage_today'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Gesperrte Domains"
+decimals = 0
+query = 'pihole_domains_being_blocked'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Client-IPs (24 h)"
+decimals = 0
+query = 'pihole_unique_clients'
+
+[[dashboard.row]]
+title = "Speicherplatz des Monitorings"
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Messdaten"
+desc = "Bei 2 GB löscht Prometheus die ältesten Daten"
+w = 12
+unit = "bytes"
+decimals = 1
+warn = 1800000000
+critical = 2200000000
+query = 'prometheus_tsdb_storage_blocks_bytes + prometheus_tsdb_wal_storage_size_bytes + prometheus_tsdb_head_chunks_storage_size_bytes'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Zeitreihen"
+w = 12
+decimals = 0
+query = 'prometheus_tsdb_head_series'
+
+# ======================================================================
+[[dashboard]]
+uid = "container"
+title = "Container"
+
+[[dashboard.row]]
+title = "Jetzt"
+
+[[dashboard.row.panel]]
+type = "bars"
+title = "RAM"
+h = 10
+unit = "bytes"
+min = 0
+warn = 1000000000
+critical = 4000000000
+query = 'sort_desc(sum by (name) (container_memory_working_set_bytes{name!=""}))'
+legend = "{{name}}"
+
+[[dashboard.row.panel]]
+type = "bars"
+title = "Läuft seit"
+desc = "Gelb: vor weniger als 10 Minuten gestartet"
+h = 10
+unit = "seconds"
+min = 0
+warn_below = 600
+query = 'sort_desc(max by (name) (time() - container_start_time_seconds{name!=""}))'
+legend = "{{name}}"
+
+[[dashboard.row]]
+title = "Verlauf"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "CPU (100 % = ein Kern)"
+h = 9
+unit = "percent"
+min = 0
+stacked = true
+by_container = true
+query = 'sum by (name) (rate(container_cpu_usage_seconds_total{name!=""}[$rate])) * 100'
+legend = "{{name}}"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "RAM"
+h = 9
+unit = "bytes"
+min = 0
+stacked = true
+by_container = true
+query = 'sum by (name) (container_memory_working_set_bytes{name!=""})'
+legend = "{{name}}"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Netzwerk gesendet"
+h = 9
+unit = "bits_per_sec"
+min = 0
+by_container = true
+query = 'sum by (name) (rate(container_network_transmit_bytes_total{name!=""}[$rate])) * 8'
+legend = "{{name}}"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Auf Platte geschrieben"
+h = 9
+unit = "bytes_per_sec"
+min = 0
+by_container = true
+query = 'sum by (name) (rate(container_fs_writes_bytes_total{name!=""}[$rate]))'
+legend = "{{name}}"
+
+# ======================================================================
+[[dashboard]]
+uid = "web"
+title = "nginx und Jellyfin"
+
+[[dashboard.row]]
+title = "nginx"
+
+[[dashboard.row.panel]]
+type = "state"
+title = "nginx"
+w = 4
+h = 5
+query = 'nginx_up'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Offene Verbindungen"
+w = 5
+decimals = 0
+query = 'nginx_connections_active'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Anfragen (24 h)"
+w = 5
+decimals = 0
+query = 'increase(nginx_http_requests_total[24h])'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Ausgeliefert (24 h)"
+w = 5
+unit = "bytes"
+decimals = 1
+query = 'sum(increase(container_network_transmit_bytes_total{name="nginx"}[24h]))'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Abgewiesene Verbindungen (24 h)"
+desc = "Über 0 heißt: Das Verbindungslimit war erreicht"
+w = 5
+decimals = 0
+warn = 1
+critical = 10
+query = 'increase(nginx_connections_accepted_total[24h]) - increase(nginx_connections_handled_total[24h])'
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Anfragen pro Sekunde"
+unit = "per_sec"
+min = 0
+query = 'rate(nginx_http_requests_total[$rate])'
+legend = "Anfragen"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Verbindungen"
+min = 0
+queries = [
+  { legend = "offen", query = 'nginx_connections_active' },
+  { legend = "wartend", query = 'nginx_connections_waiting' },
+]
+
+[[dashboard.row]]
+title = "Jellyfin"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Gesendete Daten (Streaming)"
+unit = "bits_per_sec"
+min = 0
+query = 'sum(rate(container_network_transmit_bytes_total{name="jellyfin"}[$rate])) * 8'
+legend = "Jellyfin"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "CPU und RAM"
+unit = "percent"
+min = 0
+queries = [
+  { legend = "CPU (100 % = ein Kern)", query = 'sum(rate(container_cpu_usage_seconds_total{name="jellyfin"}[$rate])) * 100' },
+  { legend = "RAM-Anteil", query = '100 * sum(container_memory_working_set_bytes{name="jellyfin"}) / scalar(node_memory_MemTotal_bytes)' },
+]
+
+# ======================================================================
+[[dashboard]]
+uid = "firewall"
+title = "Firewall"
+
+[[dashboard.row]]
+title = "Auf einen Blick"
+
+[[dashboard.row.panel]]
+type = "state"
+title = "Firewall"
+desc = "OK heißt: Alles nicht Freigegebene wird geblockt"
+w = 4
+h = 5
+query = 'firewall_aktiv'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Gezielt geblockt (24 h)"
+desc = "Zugriffe direkt auf diesen Server. Das Protokoll erfasst etwa 3 pro Minute, bei vielen Zugriffen ist die echte Zahl höher"
+w = 5
+decimals = 0
+warn = 50
+critical = 500
+query = 'firewall_gezielt_24h'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Falsche SSH-Anmeldungen (24 h)"
+w = 5
+decimals = 0
+warn = 10
+critical = 50
+query = 'ssh_anmeldungen_24h{ergebnis="falsch"}'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "SSH-Anmeldungen (24 h)"
+w = 5
+decimals = 0
+query = 'ssh_anmeldungen_24h{ergebnis="ok"}'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Geblockt gesamt (24 h)"
+desc = "Größtenteils normale Broadcasts anderer Geräte im Heimnetz"
+w = 5
+decimals = 0
+query = 'sum(increase(firewall_geblockt_total[24h]))'
+
+[[dashboard.row]]
+title = "Geblockt"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Geblockte Pakete pro Minute"
+h = 9
+min = 0
+stacked = true
+queries = [
+  { legend = "Broadcasts (harmlos)", query = 'rate(firewall_geblockt_total{art="broadcast"}[$rate]) * 60' },
+  { legend = "Sonstige", query = 'rate(firewall_geblockt_total{art="sonstige"}[$rate]) * 60' },
+]
+
+[[dashboard.row.panel]]
+type = "bars"
+title = "Gezielte Zugriffe nach Port (24 h)"
+h = 9
+min = 0
+warn = 50
+critical = 500
+query = 'sort_desc(firewall_gezielt_port_24h)'
+legend = "Port {{port}} {{protokoll}}"
+
+[[dashboard.row]]
+title = "Erlaubt"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Neue Verbindungen pro Minute"
+w = 24
+h = 9
+min = 0
+query = 'rate(firewall_verbindungen_total[$rate]) * 60'
+legend = "{{dienst}}"
+
+# ======================================================================
+[[dashboard]]
+uid = "dns"
+title = "DNS"
+
+[[dashboard.row]]
+title = "Auf einen Blick"
+
+[[dashboard.row.panel]]
+type = "state"
+title = "Pi-hole"
+desc = "OK heißt: läuft und blockt"
+w = 4
+h = 5
+query = 'pihole_status'
+
+[[dashboard.row.panel]]
+type = "state"
+title = "dnsdist"
+w = 4
+h = 5
+query = 'up{job="dnsdist"}'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Queries (24 h)"
+w = 4
+decimals = 1
+query = 'pihole_dns_queries_today'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Blockiert"
+w = 4
+unit = "percent"
+decimals = 1
+query = 'pihole_ads_percentage_today'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Aus dem Cache"
+w = 4
+unit = "percent"
+decimals = 1
+query = '100 * pihole_queries_cached / pihole_dns_queries_today'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Verschlüsselt (24 h)"
+desc = "Anteil der Queries über DoT, DoH, DoH3 oder DoQ"
+w = 4
+unit = "percent"
+decimals = 1
+query = '100 * scalar(increase(dnsdist_queries_total[24h])) / pihole_dns_queries_today'
+
+[[dashboard.row]]
+title = "Verlauf"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Queries pro Minute"
+desc = "Mittel der letzten 10 Minuten"
+h = 9
+min = 0
+queries = [
+  { legend = "gesamt", query = 'pihole_queries_last_10min / 10' },
+  { legend = "blockiert", query = 'pihole_ads_last_10min / 10' },
+  { legend = "davon verschlüsselt", query = 'sum(rate(dnsdist_frontend_queries_total[10m])) * 60' },
+]
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Antwortzeit"
+desc = "DoT, DoH und DoQ: Mittel der letzten 100 Queries, inklusive Cache-Treffern"
+h = 9
+unit = "seconds"
+min = 0
+queries = [
+  { legend = "Upstream (FRITZ!Box)", query = 'pihole_forward_destinations_responsetime{destination!~"cache|blocklist"}' },
+  { legend = "DoT", query = 'dnsdist_latency_dot_avg100 / 1e6' },
+  { legend = "DoH", query = 'dnsdist_latency_doh_avg100 / 1e6' },
+  { legend = "DoQ", query = 'dnsdist_latency_doq_avg100 / 1e6' },
+]
+
+[[dashboard.row]]
+title = "Queries (24 h)"
+
+[[dashboard.row.panel]]
+type = "bars"
+title = "Beantwortet durch"
+w = 8
+min = 0
+queries = [
+  { legend = "Cache", query = 'pihole_queries_cached' },
+  { legend = "Upstream", query = 'pihole_queries_forwarded' },
+  { legend = "Blockliste", query = 'pihole_ads_blocked_today' },
+]
+
+[[dashboard.row.panel]]
+type = "bars"
+title = "Query-Typen"
+w = 8
+min = 0
+query = 'sort_desc(topk(7, pihole_querytypes > 0))'
+legend = "{{type}}"
+
+[[dashboard.row.panel]]
+type = "bars"
+title = "Antworten"
+w = 8
+min = 0
+query = 'sort_desc(topk(7, pihole_reply > 0))'
+legend = "{{type}}"
+
+[[dashboard.row.panel]]
+type = "bars"
+title = "Meistblockierte Domains"
+h = 10
+min = 0
+query = 'sort_desc(topk(10, pihole_top_ads))'
+legend = "{{domain}}"
+
+[[dashboard.row.panel]]
+type = "bars"
+title = "Häufigste Domains"
+h = 10
+min = 0
+query = 'sort_desc(topk(10, pihole_top_queries))'
+legend = "{{domain}}"
+
+[[dashboard.row]]
+title = "Verschlüsseltes DNS"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Queries pro Minute nach Protokoll"
+desc = "DoH und DoH3 kommen beide über nginx und sind hier nicht unterscheidbar"
+w = 8
+min = 0
+stacked = true
+queries = [
+  { legend = "DoT", query = 'sum(rate(dnsdist_frontend_queries_total{proto=~".*over TLS.*"}[$rate])) * 60' },
+  { legend = "DoH und DoH3", query = 'sum(rate(dnsdist_frontend_queries_total{proto=~".*over HTTP.*"}[$rate])) * 60' },
+  { legend = "DoQ", query = 'sum(rate(dnsdist_frontend_queries_total{proto=~".*over QUIC.*"}[$rate])) * 60' },
+]
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "Offene DoT-Verbindungen"
+w = 8
+min = 0
+query = 'sum(dnsdist_frontend_tcpcurrentconnections{proto=~".*over TLS.*"})'
+legend = "DoT"
+
+[[dashboard.row.panel]]
+type = "chart"
+title = "DoT-Sessions pro Minute"
+desc = "Wiederaufgenommene Sessions sparen den vollen Handshake"
+w = 8
+min = 0
+queries = [
+  { legend = "neu", query = 'sum(rate(dnsdist_frontend_tlsnewsessions_total[$rate])) * 60' },
+  { legend = "wiederaufgenommen", query = 'sum(rate(dnsdist_frontend_tlsresumptions_total[$rate])) * 60' },
+]
+
+[[dashboard.row]]
+title = "Sonstiges"
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Domains auf der Blockliste"
+decimals = 0
+query = 'pihole_domains_being_blocked'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "Client-IPs (24 h)"
+decimals = 0
+query = 'pihole_unique_clients'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "DoT-Handshake-Fehler (24 h)"
+desc = "Meist Clients, die das selbstsignierte Zertifikat ablehnen"
+decimals = 0
+warn = 20
+critical = 200
+query = 'sum(increase(dnsdist_frontend_tlshandshakefailures_total[24h]))'
+
+[[dashboard.row.panel]]
+type = "stat"
+title = "dnsdist verworfen (24 h)"
+desc = "Durch die ACL abgewiesen oder von Pi-hole nicht beantwortet"
+decimals = 0
+warn = 1
+critical = 50
+query = 'sum(increase(dnsdist_acl_drops_total[24h])) + sum(increase(dnsdist_server_drops_total[24h]))'
