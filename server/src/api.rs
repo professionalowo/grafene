@@ -47,7 +47,11 @@ pub fn router(app: Arc<App>, web_dir: &std::path::Path) -> Router {
         .layer(header(header::CACHE_CONTROL, "no-store"));
     // Public, because the login form is part of it
     let files = Router::new()
-        .fallback_service(ServeDir::new(web_dir).precompressed_gzip())
+        .fallback_service(
+            ServeDir::new(web_dir)
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
         // Browsers still cache, but revalidate on every use
         .layer(header(header::CACHE_CONTROL, "no-cache"));
     api.merge(files)

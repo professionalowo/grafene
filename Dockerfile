@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo install wasm-bindgen-cli --version "$version" --locked --root /tools
 
 FROM base AS web
-RUN apk add --no-cache binaryen && rustup target add wasm32-unknown-unknown
+RUN apk add --no-cache binaryen brotli && rustup target add wasm32-unknown-unknown
 COPY --from=tools /tools/bin/wasm-bindgen /usr/local/bin/
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
         target/wasm32-unknown-unknown/wasm/grafene-web.wasm
 RUN wasm-opt -Oz --strip-debug --strip-producers -o /www/opt.wasm /www/grafene_web_bg.wasm && \
     mv /www/opt.wasm /www/grafene_web_bg.wasm && \
-    gzip -9k /www/*
+    set -- /www/* && gzip -9k "$@" && brotli -Zk "$@"
 
 FROM base AS server
 ARG TARGETARCH
