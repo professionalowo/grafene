@@ -1,4 +1,4 @@
-/* Erst hell, dann dunkel. Was gilt, entscheidet color-scheme */
+/* Light first, then dark, color-scheme decides which applies */
 :root {
   color-scheme: light dark;
   --page: light-dark(#f9f9f9, #0b0b0b);
@@ -28,7 +28,7 @@
 body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 1px solid transparent; border-radius: 6px; padding: 5px 10px; }
-/* Auf Touchgeraeten bliebe die Farbe nach dem Tippen haengen */
+/* On touch devices the color would stick after a tap */
 @media (hover: hover) {
   button:hover, nav a:hover, select:hover, .editable:hover { background: var(--grid); }
 }
@@ -49,7 +49,7 @@ nav a[aria-current=page] { color: var(--ink); font-weight: 600; background: var(
 nav { margin-right: auto; }
 .choice { position: relative; display: flex; color: var(--ink2); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; }
 .choice button { display: flex; align-items: center; padding: 0 8px; border: 0; border-right: 1px solid var(--axis); border-radius: 5px 0 0 5px; }
-/* Die Uhr liegt ueber dem Dropdown und laesst Klicks durch */
+/* The clock lies on top of the dropdown and lets clicks through */
 .choice > .icon { position: absolute; left: 9px; top: 50%; translate: 0 -50%; pointer-events: none; }
 .choice > .icon + select { padding-left: 34px; }
 .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -57,7 +57,6 @@ select { padding: 5px 8px; font: inherit; color: var(--ink); background: transpa
 option { background: var(--surface); }
 
 .notice { margin: 12px 16px 0; padding: 8px 12px; border: 1px solid var(--critical); border-radius: 8px; background: var(--surface); }
-/* Bleibt auch beim Scrollen sichtbar */
 .failed { position: fixed; z-index: 6; left: 12px; right: 12px; bottom: 12px; margin: 0 auto; width: fit-content; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
 pre { margin: 6px 0 0; white-space: pre-wrap; }
 main { padding: 4px 16px 32px; transition: opacity .15s; }
@@ -142,7 +141,7 @@ h3 { text-wrap: balance; margin: 0; font-size: 13px; font-weight: 600; }
 .plot.pick { cursor: pointer; }
 .tip .near { color: var(--ink); font-weight: 600; }
 .plot svg, .spark svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* 2px Ueberstand, siehe PAD in plot.rs */
+/* 2px margin, must match PAD in webgpu.rs */
 .plot canvas, .spark canvas { position: absolute; left: -2px; top: -2px; width: calc(100% + 4px); height: calc(100% + 4px); pointer-events: none; }
 .plot path, .spark path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
 .gridline { position: absolute; left: 0; right: 0; height: 1px; background: var(--grid); }
@@ -169,7 +168,6 @@ th:first-child { z-index: 1; }
   .panel.State, .panel.Bars { min-height: 0 !important; }
 }
 @media (max-width: 600px) {
-  /* Die Bedienzeile scrollt weg, nur die Navigation bleibt stehen */
   header { top: -46px; column-gap: 6px; }
   nav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   nav a { display: block; white-space: nowrap; padding: 10px 7px; }
@@ -180,7 +178,7 @@ th:first-child { z-index: 1; }
   .choice > .icon + select { padding-left: 30px; }
   header > button:last-child { margin-left: auto; padding: 9px 6px; }
 }
-/* Finger: groessere Flaechen. Unter 16px Schrift zoomt iOS in Eingabefelder hinein */
+/* iOS zooms into inputs with a font below 16px */
 @media (pointer: coarse) {
   input, select, .rename input { font-size: 16px; }
   .legend button { min-height: 32px; }

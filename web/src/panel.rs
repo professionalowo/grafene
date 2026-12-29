@@ -17,7 +17,7 @@ const fn class(level: Option<Level>) -> &'static str {
     }
 }
 
-/// Symbol und Text, damit der Zustand nie nur an der Farbe haengt
+/// Icon and text, so the state never depends on color alone
 fn mark(classes: &str, level: Level, text: impl IntoView) -> impl IntoView {
     let icon = match level {
         Level::Good => "✓",
@@ -71,7 +71,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     let is_chart = head.kind == Kind::Chart;
     let article = NodeRef::<html::Article>::new();
     if is_chart {
-        // Nach dem Antippen bleiben die Werte stehen, bis man woanders hintippt
+        // After a tap the values stay until the next tap elsewhere
         let outside = window_event_listener(ev::pointerdown, move |e| {
             let target = e
                 .target()

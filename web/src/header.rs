@@ -1,4 +1,3 @@
-//! Kopfzeile: Navigation, Zeitraum, Aktualisierung, Farbschema und Abmelden.
 use crate::{
     View,
     settings::{Select, Setting},
@@ -57,7 +56,7 @@ fn Navigation(
     boards: RwSignal<Vec<BoardInfo>>,
     selected: RwSignal<Option<Arc<str>>>,
 ) -> impl IntoView {
-    // Am Handy laesst sich die Navigation seitlich schieben, das offene Dashboard in die Mitte holen
+    // On phones the navigation scrolls sideways, so center the open dashboard
     let nav = NodeRef::<html::Nav>::new();
     Effect::new(move || {
         selected.track();

@@ -1,4 +1,3 @@
-//! Diagramme: Achsen, Legende und Tooltip als HTML, die Kurven selbst zeichnet plot.rs.
 use crate::{
     axis::{Axis, clock, date, day, time_labels},
     plot::{Curve, Plot, Point, Position, hit},
@@ -9,10 +8,9 @@ use leptos::{ev, prelude::*};
 use std::sync::Arc;
 use wasm_bindgen::JsCast;
 
-/// So lange Luecken werden noch verbunden
+/// In seconds
 const MAX_GAP: i64 = 240;
 
-/// Zerlegt die Punkte mit Messwert an Luecken in zusammenhaengende Stuecke
 fn runs(present: &[usize], step: i64) -> impl Iterator<Item = &[usize]> {
     present.chunk_by(move |a, b| b - a == 1 || (b - a) as i64 * step <= MAX_GAP)
 }
@@ -63,20 +61,18 @@ fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64)
         .collect()
 }
 
-/// Farbfeld vor einem Namen, als Strich oder als Flaeche
 pub fn swatch(color: Color, area: bool) -> impl IntoView {
     view! { <i class=if area { "swatch area" } else { "swatch" } style=format!("background: {}", color.css())></i> }
 }
 
-/// Finger statt Maus? Klicks und Kontextmenues sind im Browser ebenfalls Zeigerereignisse
+/// Clicks and context menus are pointer events in browsers as well
 pub fn is_touch(event: &web_sys::MouseEvent) -> bool {
     event
         .dyn_ref::<web_sys::PointerEvent>()
         .is_some_and(|e| e.pointer_type() == "touch")
 }
 
-/// Neue Auswahl nach einem Klick auf `name`, leer zeigt alle. Mit `several` kommt die Kurve dazu
-/// oder faellt weg, sonst bleibt nur sie
+/// An empty selection shows all. `several` adds or removes `name`, otherwise only `name` stays
 fn toggle(mut shown: Vec<String>, names: &[String], name: &str, several: bool) -> Vec<String> {
     if !several {
         return if shown == [name] {
@@ -99,13 +95,11 @@ fn toggle(mut shown: Vec<String>, names: &[String], name: &str, several: bool) -
     shown
 }
 
-/// Wert einer Kurve im Wertefeld
 struct Entry<'a> {
     value: f64,
     series: &'a Series,
 }
 
-/// Alle Werte an Punkt `i`, der groesste zuerst
 fn entries<'a>(series: &[&'a Series], i: usize) -> Vec<Entry<'a>> {
     let entry = |series: &&'a Series| {
         let value = series.value(i)?;
@@ -117,7 +111,6 @@ fn entries<'a>(series: &[&'a Series], i: usize) -> Vec<Entry<'a>> {
         .collect()
 }
 
-/// Stelle der Maus im angeklickten Element und dessen Groesse
 struct Pointer {
     at: Position,
     size: Size,
@@ -143,15 +136,13 @@ impl Pointer {
     }
 }
 
-/// Die gezeigten Kurven eines Panels, ohne sie zu kopieren
 struct Shown {
     panel: Arc<Panel>,
-    /// Plaetze in `panel.data.series`
+    /// Indices into `panel.data.series`
     places: Box<[usize]>,
 }
 
 impl Shown {
-    /// Leere `names` zeigen alle
     fn new(panel: Arc<Panel>, names: &[String]) -> Self {
         let all = panel.data.series.iter().enumerate();
         let places = all
@@ -167,7 +158,7 @@ impl Shown {
     }
 }
 
-/// Diagramm mit Legende. `only` sind die Namen der gezeigten Kurven, leer zeigt alle
+/// `only` holds the names of the shown series, empty shows all
 #[component]
 pub fn Chart(
     panel: Arc<Panel>,
@@ -177,7 +168,7 @@ pub fn Chart(
 ) -> impl IntoView {
     let names: Vec<_> = panel.data.series.iter().map(|s| s.name.clone()).collect();
     let names = StoredValue::new(names);
-    // Eine ausgewaehlte Kurve kann verschwinden, dann bliebe das Diagramm sonst leer
+    // A selected series can disappear from the data
     let shown = Memo::new(move |_| {
         let mut shown = only.get();
         names.with_value(|names| shown.retain(|n| names.contains(n)));
@@ -187,7 +178,6 @@ pub fn Chart(
         let shown = shown.get_untracked();
         only.set(names.with_value(|names| toggle(shown, names, name, several)));
     };
-    // Bei nur einer Kurve gibt es nichts auszuwaehlen
     let choose = (panel.data.series.len() > 1)
         .then(|| Callback::new(move |(name, several): (String, bool)| click(&name, several)));
     let legend = (panel.data.series.len() > 1).then(|| {
@@ -207,7 +197,7 @@ pub fn Chart(
                 <button aria-pressed=move || active().to_string()
                     title="Nur diese Kurve zeigen, mit Strg mehrere wählen"
                     on:click=move |e| {
-                        // Ohne Tastatur: der erste Tipp waehlt eine Kurve, weitere kommen dazu
+                        // Touch has no modifier keys: the first tap selects, further taps add
                         let more = is_touch(&e) && shown.with_untracked(|s| !s.is_empty());
                         click(&name, more || e.ctrl_key() || e.meta_key() || e.shift_key());
                     }>
@@ -245,17 +235,16 @@ fn Lines(
     let series = lines.series();
     let axis = Axis::new(&lines.panel, &series, grid);
     let last = grid.len.saturating_sub(1);
-    // Gezeichnet wird von oben nach unten: Liegt eine Kurve mit Wert 0 genau auf der
-    // darunter, muss die untere sichtbar bleiben
+    // Drawn from top to bottom: if a series with value 0 covers the one below,
+    // the lower one must stay visible
     let mut curves = curves(&series, grid, stacked, |v| 1.0 - axis.share(v));
     curves.reverse();
     let curves = StoredValue::new(curves);
     let names: Vec<_> = series.iter().rev().map(|s| s.name.clone()).collect();
-    // Die Kurve unter der Maus, ein Klick waehlt sie aus wie in der Legende
     let near = RwSignal::new(None::<String>);
     let find = move |e: &web_sys::MouseEvent| {
         choose?;
-        // Beim Tippen geht das Ablesen vor, dort waehlt man ueber die Legende
+        // A tap reads values, selecting works through the legend
         if is_touch(e) {
             return None;
         }
@@ -290,7 +279,6 @@ fn Lines(
         };
         let share = (at.x / size.width.max(1.0)).clamp(0.0, 1.0);
         let index = Some((share * last as f32).round() as usize);
-        // Auf demselben Messpunkt bleibt das Wertefeld stehen, statt neu zu entstehen
         if hover.get_untracked() != index {
             hover.set(index);
         }
@@ -341,7 +329,7 @@ fn Lines(
     };
 
     view! {
-        // Langes Druecken liest Werte ab und soll nicht das Menue des Browsers oeffnen
+        // A long press reads values and must not open the browser menu
         <div class="chart" on:contextmenu=move |e| if is_touch(&e) { e.prevent_default() }>
             <div class="yaxis">
                 <div class="size">{widest}</div>
@@ -363,7 +351,6 @@ fn Lines(
     }
 }
 
-/// Kleiner Verlauf ohne Achsen
 pub fn sparkline(series: &Series) -> impl IntoView + use<> {
     let len = series.points.len();
     let values = (0..len).filter_map(|i| series.value(i));
@@ -375,7 +362,6 @@ pub fn sparkline(series: &Series) -> impl IntoView + use<> {
             0.5
         }
     };
-    // Luecken im kleinen Verlauf immer verbinden
     let run = (0..len).filter_map(|i| {
         Some(Point {
             x: x(i, len),
@@ -391,7 +377,6 @@ pub fn sparkline(series: &Series) -> impl IntoView + use<> {
     view! { <div class="spark"><Plot curves line_width=1.5 /></div> }
 }
 
-/// Dieselben Werte als Tabelle, neueste zuerst
 #[component]
 pub fn Table(panel: Arc<Panel>, grid: Grid) -> impl IntoView {
     let series = &panel.data.series;
@@ -431,29 +416,26 @@ mod tests {
         }
     }
 
-    /// Hoehe und Unterkante aller Punkte, nach Stuecken getrennt
     fn heights(curve: &Curve) -> Vec<Vec<(f32, f32)>> {
         let run = |run: &[Point]| run.iter().map(|p| (p.y, p.floor)).collect();
         curve.runs.iter().map(|r| run(r)).collect()
     }
 
     #[test]
-    fn luecken() {
-        // 5 - 1 = 4 Minuten wird verbunden, 10 - 5 = 5 Minuten nicht
+    fn gaps() {
         assert!(runs(&[0, 1, 5, 10], 60).eq([&[0, 1, 5][..], &[10]]));
-        // Bei grossem Abstand zaehlen nur direkte Nachbarn als verbunden
         assert!(runs(&[0, 1, 3], 3600).eq([&[0, 1][..], &[3]]));
         assert_eq!(runs(&[], 60).count(), 0);
     }
 
     #[test]
-    fn waagrechte_stelle() {
+    fn horizontal_position() {
         assert_eq!([0, 1, 2].map(|i| x(i, 3)), [0.0, 0.5, 1.0]);
         assert_eq!(x(0, 1), 0.0);
     }
 
     #[test]
-    fn einzelne_kurven() {
+    fn single_curves() {
         let all = [
             series([Some(1.0), Some(2.0), Some(3.0)]),
             series([None, Some(5.0), None]),
@@ -461,24 +443,23 @@ mod tests {
         let out = curves(&all.each_ref(), GRID, false, |v| v);
         assert_eq!(heights(&out[0]), [[(1.0, 1.0), (2.0, 1.0), (3.0, 1.0)]]);
         assert_eq!(heights(&out[1]), [[(5.0, 1.0)]]);
-        // Nur eine Kurve allein bekommt eine Flaeche
         assert_eq!(out[0].fill, 0.0);
         assert!(curves(&[&all[0]], GRID, false, |v| v)[0].fill > 0.0);
     }
 
     #[test]
-    fn gestapelte_kurven() {
+    fn stacked_curves() {
         let all = [
             series([Some(1.0), Some(2.0), None]),
             series([Some(10.0), None, None]),
         ];
         let out = curves(&all.each_ref(), GRID, true, |v| v);
         assert_eq!(heights(&out[0]), [[(1.0, 0.0), (2.0, 0.0)]]);
-        // Steht auf der ersten. Ein fehlender Wert zaehlt als 0, solange eine andere einen hat
+        // A missing value counts as 0 as long as another series has one
         assert_eq!(heights(&out[1]), [[(11.0, 1.0), (2.0, 2.0)]]);
     }
     #[test]
-    fn auswahl() {
+    fn selection() {
         let names = ["a", "b", "c"].map(str::to_owned);
         let click = |shown: &[&str], name, several| {
             let shown = shown.iter().map(|n| (*n).to_owned()).collect();
@@ -486,16 +467,14 @@ mod tests {
         };
         assert_eq!(click(&[], "a", false), "a");
         assert_eq!(click(&["b", "c"], "a", false), "a");
-        // Noch einmal auf dieselbe zeigt wieder alle
         assert_eq!(click(&["a"], "a", false), "");
-        // Mit Strg dazu oder weg, alle zusammen gilt als keine Auswahl
         assert_eq!(click(&["a"], "b", true), "a b");
         assert_eq!(click(&[], "b", true), "a c");
         assert_eq!(click(&["a", "c"], "b", true), "");
     }
 
     #[test]
-    fn gezeigte_kurven() {
+    fn shown_series() {
         let named = |name: &str| Series {
             name: name.to_owned(),
             ..Series::default()
@@ -514,7 +493,7 @@ mod tests {
     }
 
     #[test]
-    fn wertefeld() {
+    fn tooltip_entries() {
         let all = [series([Some(1.0)]), series([None]), series([Some(3.0)])];
         let values = |i| {
             entries(&all.each_ref(), i)

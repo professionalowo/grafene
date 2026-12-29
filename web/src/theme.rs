@@ -1,9 +1,7 @@
-//! Helle und dunkle Darstellung.
 use crate::settings;
 use leptos::prelude::*;
 use wasm_bindgen::{JsCast, prelude::Closure};
 
-/// Ob die Seite gerade dunkel ist, egal ob vom System oder vom Schalter
 #[derive(Clone, Copy)]
 pub struct Dark(pub RwSignal<bool>);
 
@@ -26,7 +24,7 @@ pub fn watch_theme() -> Dark {
         }
     };
     let dark = RwSignal::new(is_dark());
-    // Leiste des Browsers wie die Kopfzeile, siehe --surface in style.css
+    // Same colors as `--surface` in style.css
     Effect::new(move || {
         let color = if dark.get() { "#191919" } else { "#fff" };
         if let Ok(Some(meta)) = document().query_selector("meta[name=theme-color]") {
@@ -36,14 +34,13 @@ pub fn watch_theme() -> Dark {
     if let Some(system) = system {
         let changed = Closure::<dyn FnMut()>::new(move || dark.set(is_dark()));
         system.set_onchange(Some(changed.as_ref().unchecked_ref()));
-        // Gilt, solange die Seite offen ist. Das Objekt muss dafuer ebenfalls leben bleiben
+        // The listener lasts as long as the page, so its target must too
         changed.forget();
         std::mem::forget(system);
     }
     Dark(dark)
 }
 
-/// Folgt dem System, bis man ihn umlegt. theme.js stellt die Wahl beim Laden wieder her
 #[component]
 pub fn ThemeSwitch() -> impl IntoView {
     let dark = expect_context::<Dark>().0;
@@ -59,7 +56,6 @@ pub fn ThemeSwitch() -> impl IntoView {
     view! {
         <button class="switch" role="switch" title="Dunkle Darstellung" aria-label="Dunkle Darstellung"
             aria-checked=move || dark.get().to_string() on:click=toggle>
-            // Gezeichnet statt als Schriftzeichen, die sitzen je nach Schriftart nicht mittig
             <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="4.5" />
                 <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />

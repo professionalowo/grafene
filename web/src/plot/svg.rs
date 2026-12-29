@@ -1,14 +1,10 @@
-//! Ersatz ohne WebGPU: dieselben Kurven als SVG.
 use super::geometry::{Curve, Point, Position};
 use leptos::prelude::*;
 use std::fmt::Write;
 
-/// Wie ein SVG-Pfad zum naechsten Punkt kommt
 #[derive(Clone, Copy)]
 enum Command {
-    /// Hinspringen, ohne zu zeichnen
     Move,
-    /// Linie von der letzten Stelle ziehen
     Line,
 }
 
@@ -21,7 +17,7 @@ impl Command {
     }
 }
 
-/// Haengt eine Linie an den Pfad an, `command` gilt fuer den ersten Punkt
+/// `command` applies to the first point
 fn line(path: &mut impl Write, mut command: Command, points: impl Iterator<Item = Position>) {
     for Position { x, y } in points {
         let _ = write!(
@@ -45,10 +41,9 @@ pub fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
                 let upper = run.iter().map(Point::top);
                 line(&mut stroke, Command::Move, upper);
                 if run.len() == 1 {
-                    // Strich der Laenge 0 ergibt einen Punkt
+                    // A line of length 0 draws a dot
                     stroke.push_str("h0");
                 } else if curve.fill > 0.0 {
-                    // Oben hin wie die Linie, unten zurueck
                     area.push_str(&stroke[start..]);
                     let lower = run.iter().rev().map(Point::bottom);
                     line(&mut area, Command::Line, lower);
@@ -72,7 +67,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn svg_pfad() {
+    fn svg_path() {
         let mut path = String::new();
         let points = [(0.0, 0.5), (0.5, 0.25), (1.0, 1.0)];
         line(

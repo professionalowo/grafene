@@ -1,4 +1,3 @@
-//! Die Seite nach dem Anmelden: haelt das offene Dashboard und seine Werte aktuell.
 use crate::{
     Failure, View, get,
     header::Header,
@@ -19,7 +18,6 @@ fn hash() -> String {
         .to_owned()
 }
 
-/// Holt in festen Abstaenden neue Werte, und sofort, wenn sie laenger ausgeblieben sind
 fn auto_refresh(interval: RwSignal<u32>, refresh: Callback<()>) {
     Effect::new(move || {
         let seconds = interval.get();
@@ -34,20 +32,18 @@ fn auto_refresh(interval: RwSignal<u32>, refresh: Callback<()>) {
             },
             Duration::from_secs(seconds.into()),
         );
-        // Laeuft auch vor jedem Neustart mit anderem Abstand
+        // Also runs before every restart with a new interval
         on_cleanup(move || {
             if let Ok(timer) = timer {
                 timer.clear();
             }
         });
     });
-    // Zurueck im Tab: sofort aktuelle Werte statt der alten
     let on_visible = window_event_listener(ev::visibilitychange, move |_| {
         if !document().hidden() && interval.get_untracked() != 0 {
             refresh.run(());
         }
     });
-    // Nach einem Funkloch nicht auf den naechsten Abruf warten
     let on_online = window_event_listener(ev::online, move |_| refresh.run(()));
     on_cleanup(move || {
         on_visible.remove();
@@ -73,7 +69,7 @@ pub fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView
     let board = RwSignal::new(None::<Board>);
     let stale = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
-    // Zaehlt Anfragen, damit eine langsame alte Antwort keine neuere ueberschreibt
+    // Counts requests, so a slow old response cannot overwrite a newer one
     let request = StoredValue::new(0u32);
 
     let refresh = Callback::new(move |()| {
@@ -85,7 +81,7 @@ pub fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView
         request.set_value(id);
         spawn_local(async move {
             let result = get::<Board>(&url).await;
-            // Nach dem Abmelden gibt es die Signale nicht mehr
+            // The signals are gone after logging out
             if request.try_get_value() != Some(id) {
                 return;
             }
@@ -144,11 +140,10 @@ pub fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView
     }
 }
 
-/// Alle Zeilen mit ihren Panels
 #[component]
 fn Rows(page: Page) -> impl IntoView {
     let board = page.board;
-    // Panels nur neu aufbauen, wenn sich ihre Anordnung aendert, sonst schliessen sich Tooltips jede Minute
+    // Rebuild only when the layout changes, otherwise tooltips close on every refresh
     let layout = Memo::new(move |_| {
         board.with(|b| {
             let b = b.as_ref()?;

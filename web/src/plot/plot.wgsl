@@ -1,4 +1,4 @@
-// Jede Instanz ist ein Stueck Linie oder, bei Breite 0, ein Stueck Flaeche
+// Each instance is a segment of a line, or of an area if the radius is 0
 struct Out {
     @builtin(position) position: vec4f,
     @location(0) p: vec2f,
@@ -14,7 +14,7 @@ struct Out {
     @location(2) color: vec4f,
     @location(3) view: vec3f,
 ) -> Out {
-    // Zwei Dreiecke: u entlang der Linie, v quer dazu
+    // Two triangles: u runs along the line, v across it
     let u = f32(i == 1u || i == 2u || i == 4u);
     let v = f32(i == 2u || i == 4u || i == 5u);
     let radius = view.z;
@@ -39,7 +39,7 @@ struct Out {
 
 @fragment fn fragment(in: Out) -> @location(0) vec4f {
     if in.radius == 0.0 { return in.color; }
-    // Abstand zur Strecke: runde Enden und weiche Kanten ohne Multisampling
+    // The distance to the segment gives round caps and soft edges without multisampling
     let d = in.ends.zw - in.ends.xy;
     let q = in.p - in.ends.xy;
     let t = clamp(dot(q, d) / max(dot(d, d), 1e-6), 0.0, 1.0);

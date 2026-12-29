@@ -1,28 +1,27 @@
-//! Zeichnet die Kurven mit WebGPU auf ein Canvas.
 use super::geometry::{Curve, mix};
 use grafene_shared::{Color, Size};
 use leptos::{html, prelude::*};
 use std::rc::Rc;
 use wasm_bindgen::{JsCast, prelude::Closure};
 
-/// Ueberstand der Zeichenflaeche in CSS-Pixeln, damit Linien am Rand nicht halbiert werden
+/// Margin in CSS pixels, so lines at the edge are not cut in half
 const PAD: f32 = 2.0;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
-/// Muss zu Instance passen
+/// Must match `Instance` and plot.wgsl
 const LAYOUT: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Float32x4, 3 => Float32x3];
 
-/// Ein Kurvenstueck, wie es der Shader bekommt, Masse in Geraetepixeln
+/// In device pixels
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Instance {
     /// x0 y0 x1 y1
     ends: [f32; 4],
     floors: [f32; 2],
-    /// Mit der Deckkraft multipliziert, wie es die Seite beim Mischen erwartet
+    /// Premultiplied with the opacity
     color: [f32; 4],
     canvas: [f32; 2],
-    /// Halbe Linienbreite, 0 fuellt stattdessen die Flaeche
+    /// Half the line width, 0 fills the area instead
     radius: f32,
 }
 
@@ -34,7 +33,7 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    /// `lost` laeuft, wenn die Grafikkarte spaeter ausfaellt, etwa nach einem Absturz des Treibers
+    /// `lost` runs if the graphics device fails later
     pub async fn new(lost: impl Fn() + Send + 'static) -> Result<Self, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = instance
@@ -107,7 +106,6 @@ impl Gpu {
         let bytes: &[u8] = bytemuck::cast_slice(instances);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            // Puffer der Groesse 0 sind nicht erlaubt
             size: bytes.len().max(4) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -139,12 +137,10 @@ impl Gpu {
     }
 }
 
-/// Anteil von 0 bis 1 als Stelle auf einer Kante, mit `pad` Abstand an beiden Enden
 const fn inset(share: f32, length: f32, pad: f32) -> f32 {
     mix(pad, length - pad, share)
 }
 
-/// Alle Stuecke in Zeichenreihenfolge, je Kurve erst die Flaeche, dann die Linie
 fn instances(
     curves: &[Curve],
     Size { width, height }: Size,
@@ -155,7 +151,6 @@ fn instances(
     let pad = PAD * scale;
     let x = |share| inset(share, width, pad);
     let y = |share| inset(share, height, pad);
-    // Genau passend, damit am Ende nichts umkopiert wird
     let count = |c: &Curve| c.pairs().count() * if c.fill > 0.0 { 2 } else { 1 };
     let mut out = Vec::with_capacity(curves.iter().map(count).sum());
     for curve in curves {
@@ -177,7 +172,7 @@ fn instances(
     out.into_boxed_slice()
 }
 
-/// "rgb(37, 125, 224)" wie vom Browser berechnet
+/// Parses `rgb(37, 125, 224)`
 fn parse_rgb(text: &str) -> [f32; 3] {
     let mut parts = text
         .split(|c: char| !c.is_ascii_digit() && c != '.')
@@ -185,7 +180,7 @@ fn parse_rgb(text: &str) -> [f32; 3] {
     [(); 3].map(|()| parts.next().unwrap_or(128.0) / 255.0)
 }
 
-/// Die Farben stehen in style.css. Aufgeloest gibt sie nur ein echtes Element her
+/// style.css defines the colors, only a real element can resolve them
 fn resolve(canvas: &web_sys::HtmlCanvasElement, color: Color) -> [f32; 3] {
     let style = web_sys::HtmlElement::style(canvas);
     let _ = style.set_property("color", &color.css());
@@ -203,7 +198,6 @@ fn create_surface(
     instance.create_surface(target).ok()
 }
 
-/// Zeichenflaechen gibt es nur im Browser. So laufen die Tests auch ohne
 #[cfg(not(target_arch = "wasm32"))]
 fn create_surface(
     _: &wgpu::Instance,
@@ -212,7 +206,6 @@ fn create_surface(
     None
 }
 
-/// Passt die Aufloesung an und zeichnet. Die Zeichenflaeche entsteht beim ersten Mal
 fn paint(
     gpu: &Gpu,
     canvas: &web_sys::HtmlCanvasElement,
@@ -245,11 +238,11 @@ fn paint(
     }
 }
 
-/// Ruft `run` bei jeder Groessenaenderung auf, auch einmal zu Beginn noch vor dem ersten Bild
+/// `run` is also called once before the first frame
 fn on_resize(canvas: NodeRef<html::Canvas>, run: impl Fn() + 'static) {
     let resized = Closure::<dyn FnMut()>::new(run);
     let observer = web_sys::ResizeObserver::new(resized.as_ref().unchecked_ref()).ok();
-    // Der Closure muss so lange leben wie der Beobachter
+    // The closure must live as long as the observer
     let observer = StoredValue::new_local((observer, resized));
     Effect::new(move || {
         observer.with_value(|(observer, _)| {
@@ -282,7 +275,6 @@ pub fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Box<[Curve]>>, line_width: f32)
     on_resize(canvas, move || {
         draw.try_with_value(|draw| draw());
     });
-    // Hell und Dunkel haben eigene Farben
     Effect::new(move |before: Option<bool>| {
         let dark = dark.get();
         if before.is_some_and(|b| b != dark) {
@@ -299,27 +291,23 @@ mod tests {
     use crate::plot::geometry::tests::{SIZE, flat};
 
     #[test]
-    fn stuecke_fuer_den_shader() {
+    fn shader_instances() {
         let curves = [flat(0.0, 1.0, 0.5)];
         let out = instances(&curves, SIZE, 1.0, 3.0, |_| [1.0, 0.5, 0.0]);
-        // Zwei Stuecke, erst als Flaeche, dann als Linie
         let radius: Vec<_> = out.iter().map(|i| i.radius).collect();
         assert_eq!(radius, [0.0, 0.0, 1.5, 1.5]);
-        // Der Rand bleibt frei
         assert_eq!(out[0].ends, [PAD, PAD, 50.0, PAD]);
         assert_eq!(out[1].floors, [100.0 - PAD; 2]);
         assert_eq!(out[0].color, [0.5, 0.25, 0.0, 0.5]);
         assert_eq!(out[2].color, [1.0, 0.5, 0.0, 1.0]);
-        // Ohne Flaeche nur die Linie
         let line = instances(&[flat(0.0, 1.0, 0.0)], SIZE, 1.0, 3.0, |_| [0.0; 3]);
         assert_eq!(line.len(), 2);
     }
 
     #[test]
-    fn farbe_lesen() {
+    fn parses_color() {
         assert_eq!(parse_rgb("rgb(255, 0, 51)"), [1.0, 0.0, 0.2]);
         assert_eq!(parse_rgb("rgba(255, 0, 51, 0.5)"), [1.0, 0.0, 0.2]);
-        // Unlesbar wird Grau
         assert_eq!(parse_rgb(""), [128.0 / 255.0; 3]);
     }
 }

@@ -4,7 +4,6 @@ use grafene_shared::{Board, Rename, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use std::sync::Arc;
 
-/// Was alle Teile der Seite gemeinsam brauchen
 #[derive(Clone, Copy)]
 pub struct Page {
     pub board: RwSignal<Option<Board>>,
@@ -13,8 +12,7 @@ pub struct Page {
 }
 
 impl Page {
-    /// Schickt eine Aenderung an der dashboards.toml. Danach `refresh`, das verwirft auch eine
-    /// laufende Abfrage mit dem alten Stand
+    /// `refresh` also discards a running request with the old state
     pub async fn save(self, url: &str, change: &impl serde::Serialize) -> Result<(), String> {
         let result = match Request::put(url).json(change) {
             Ok(request) => request.send().await,
@@ -40,7 +38,6 @@ impl Page {
         Memo::new(move |_| board.with(|b| b.as_ref().is_some_and(|b| b.editable)))
     }
 
-    /// Das angezeigte Dashboard
     pub fn uid(self) -> Signal<Arc<str>> {
         let board = self.board;
         Signal::derive(move || {
@@ -49,29 +46,23 @@ impl Page {
     }
 }
 
-/// Als was ein Titel erscheint
 #[derive(Clone)]
 pub enum Heading {
     Section,
     Panel,
-    /// Das offene Dashboard in der Navigation, mit seiner Adresse
     Link(String),
 }
 
-/// Titel, der sich per Klick oder Rechtsklick umbenennen laesst. Gespeichert wird in
-/// dashboards.toml
 #[component]
 pub fn Title(
     page: Page,
     #[prop(into)] uid: Signal<Arc<str>>,
     target: Target,
     #[prop(into)] title: Signal<Arc<str>>,
-    /// Uebernimmt den neuen Namen in die Anzeige
     saved: Callback<Arc<str>>,
     heading: Heading,
 ) -> impl IntoView {
     let editable = page.editable();
-    // Wo das Menue offen ist, gemessen am Fenster
     let menu = RwSignal::new(None::<Position>);
     let open = move |event: ev::MouseEvent| {
         if editable.get_untracked() {
@@ -109,7 +100,7 @@ pub fn Title(
             let _ = entry.focus();
         }
     });
-    // Beim Bearbeiten: der Name, mit dem angefangen wurde
+    // The name that editing started with
     let editing = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
@@ -141,7 +132,7 @@ pub fn Title(
         spawn_local(async move {
             let change = Rename { target, old, new };
             let result = page.save(&format!("/api/board/{uid}/title"), &change).await;
-            // Waehrenddessen kann das Dashboard gewechselt worden sein
+            // The dashboard may have been switched in the meantime
             if busy.try_set(false).is_some() {
                 return;
             }

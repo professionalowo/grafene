@@ -1,4 +1,3 @@
-//! Farbmenue eines Panels. Jede Auswahl wird sofort in dashboards.toml gespeichert.
 use crate::{chart::swatch, title::Page};
 use grafene_shared::{Color, Panel, Recolor};
 use leptos::{prelude::*, task::spawn_local};
@@ -22,17 +21,17 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
                 color,
             };
             let result = page.save(&format!("/api/board/{uid}/color"), &change).await;
-            // Waehrenddessen kann das Dashboard gewechselt worden sein
+            // The dashboard may have been switched in the meantime
             if error.try_set(result.err()).is_none() && error.get_untracked().is_none() {
                 page.refresh.run(());
             }
         });
     };
-    // Nur Namen und Farben, damit neue Messwerte das offene Menue nicht neu aufbauen
+    // Only names and colors, so new values do not rebuild the open menu
     let series = Memo::new(move |_| {
         panel.with(|p| {
             let all = p.data.series.iter();
-            // "Uebrige" ist eine Summe und bleibt grau
+            // "Übrige" is a sum and stays gray
             all.filter(|s| !p.by_container || s.color != Color::Gray)
                 .map(|s| (s.query, s.name.clone(), s.color, s.fixed))
                 .collect::<Vec<_>>()

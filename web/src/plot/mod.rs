@@ -1,4 +1,3 @@
-//! Zeichnet Kurven mit WebGPU. Kann der Browser das nicht, entsteht dasselbe Bild als SVG.
 mod geometry;
 mod svg;
 mod webgpu;
@@ -17,7 +16,6 @@ pub enum Renderer {
     Svg,
 }
 
-/// Fuer alle Diagramme gemeinsam, liegt im Kontext der App
 #[derive(Clone, Copy)]
 pub struct RendererSignal(RwSignal<Renderer, LocalStorage>);
 
@@ -30,7 +28,7 @@ pub fn start_renderer() -> RendererSignal {
         let next = match Gpu::new(lost).await {
             Ok(gpu) => Renderer::WebGpu(Rc::new(gpu)),
             Err(e) => {
-                leptos::logging::log!("WebGPU nicht verfuegbar, zeichne mit SVG: {e}");
+                leptos::logging::log!("WebGPU is not available, drawing with SVG: {e}");
                 Renderer::Svg
             }
         };
@@ -39,7 +37,7 @@ pub fn start_renderer() -> RendererSignal {
     renderer
 }
 
-/// Zeichnet die Kurven, die erste zuunterst
+/// The first curve is at the bottom
 #[component]
 pub fn Plot(curves: StoredValue<Box<[Curve]>>, line_width: f32) -> impl IntoView {
     let RendererSignal(renderer) = expect_context();

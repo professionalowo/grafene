@@ -1,8 +1,7 @@
-//! Einstellungen dieses Browsers. Ohne Speicher (etwa blockiert) gelten sie bis zum Neuladen.
 use grafene_shared::{DEFAULT_RANGE, RANGES};
 use leptos::prelude::*;
 
-/// Abstaende der Aktualisierung in Sekunden, 0 = nur von Hand
+/// In seconds, 0 turns refreshing off
 const INTERVALS: [(u32, &str); 6] = [
     (0, "Aus"),
     (10, "10s"),
@@ -23,7 +22,6 @@ pub fn save(key: &str, value: &str) {
     }
 }
 
-/// Auswahl aus festen Zeitspannen in Sekunden, die sich der Browser merkt
 #[derive(Clone, Copy)]
 pub struct Setting {
     key: &'static str,

@@ -1,4 +1,3 @@
-//! Anmeldung mit dem Passwort aus der Config.
 use gloo_net::http::Request;
 use grafene_shared::Login;
 use leptos::{ev, prelude::*, task::spawn_local};

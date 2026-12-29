@@ -1,8 +1,6 @@
-//! Achsen eines Diagramms: Wertebereich, runde Beschriftungen und Uhrzeiten.
 use grafene_shared::{Grid, Panel, Series, format::ticks};
 use itertools::Itertools;
 
-/// Senkrechte Achse mit runden Werten, der erste ist unten und der letzte oben
 pub struct Axis {
     pub ticks: Box<[f64]>,
 }
@@ -15,14 +13,13 @@ impl Axis {
         }
     }
 
-    /// Hoehe eines Werts: 0 ist unten, 1 oben
+    /// 0 is the bottom, 1 the top
     pub fn share(&self, value: f64) -> f64 {
         let (bottom, top) = (self.ticks[0], self.ticks[self.ticks.len() - 1]);
         (value - bottom) / (top - bottom)
     }
 }
 
-/// Kleinster und groesster Wert, gestapelt zaehlt die Summe. Ganz ohne Werte beides 0
 fn bounds(series: &[&Series], grid: Grid, stacked: bool) -> (f64, f64) {
     if stacked {
         let sum = |i| series.iter().filter_map(|s| s.value(i)).sum();
@@ -44,15 +41,14 @@ pub fn day(d: &js_sys::Date) -> String {
     format!("{:02}.{:02}.", d.get_date(), d.get_month() + 1)
 }
 
-/// Runde Ortszeiten auf der Zeitachse
 struct Times {
-    /// Abstand in Sekunden
+    /// In seconds
     every: i64,
     times: Box<[i64]>,
 }
 
 impl Times {
-    /// `offset` ist der Abstand der Ortszeit zu UTC in Sekunden
+    /// `offset` is local time minus UTC in seconds
     fn new(grid: Grid, offset: i64) -> Self {
         let span = grid.end() - grid.start;
         let every = [
@@ -70,7 +66,7 @@ impl Times {
     }
 }
 
-/// Beschriftung der Zeitachse: Position in Prozent und Text
+/// Position in percent and text
 pub fn time_labels(grid: Grid) -> Box<[(f64, String)]> {
     let span = grid.end() - grid.start;
     if span <= 0 {
@@ -86,7 +82,7 @@ pub fn time_labels(grid: Grid) -> Box<[(f64, String)]> {
     times
         .into_iter()
         .map(label)
-        // Am Rand wuerde der Text abgeschnitten
+        // Text at the edge would be cut off
         .filter(|(p, _)| (3.0..=97.0).contains(p))
         .collect()
 }
@@ -122,14 +118,13 @@ mod tests {
     }
 
     #[test]
-    fn wertebereich() {
+    fn value_bounds() {
         let points = [[Some(1.0), Some(4.0)], [Some(2.0), None]];
         let limits = |stacked| {
             let panel = panel(stacked, points);
             bounds(&all(&panel), GRID, stacked)
         };
         assert_eq!(limits(false), (1.0, 4.0));
-        // Gestapelt immer ab 0, hoechste Summe ist 4
         assert_eq!(limits(true), (0.0, 4.0));
         let empty = panel(false, [[None; 2]; 2]);
         let empty = Axis::new(&empty, &all(&empty), GRID);
@@ -137,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn hoehe() {
+    fn shares() {
         let panel = panel(true, [[Some(60.0), None], [Some(40.0), None]]);
         let axis = Axis::new(&panel, &all(&panel), GRID);
         assert_eq!(*axis.ticks, [0.0, 25.0, 50.0, 75.0, 100.0]);
@@ -145,8 +140,8 @@ mod tests {
     }
 
     #[test]
-    fn uhrzeiten() {
-        // 6 Stunden ab 00:20 Ortszeit, eine Stunde vor UTC
+    fn clock_times() {
+        // Starts at 00:20 local time, one hour ahead of UTC
         let grid = Grid {
             start: 1200 - 3600,
             step: 60,
@@ -155,7 +150,6 @@ mod tests {
         let Times { every, times } = Times::new(grid, 3600);
         assert_eq!(every, 3600);
         assert_eq!(*times, [0, 3600, 7200, 10800, 14400, 18000]);
-        // Bei jedem Zeitraum ein paar Beschriftungen, aber nie zu viele
         for (seconds, _) in RANGES {
             let len = seconds as usize / 60 + 1;
             let count = Times::new(Grid { len, ..grid }, 3600).times.len();

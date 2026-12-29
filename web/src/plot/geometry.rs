@@ -1,7 +1,6 @@
-//! Kurven als reine Rechnung: Punkte, Abstaende und welche Kurve unter der Maus liegt.
 use grafene_shared::{Color, Size};
 
-/// x und y laufen von 0 bis 1, y nach unten. `floor` ist der untere Rand der Flaeche
+/// x and y run from 0 to 1, y downwards. `floor` is the lower edge of the area
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
     pub x: f32,
@@ -11,13 +10,13 @@ pub struct Point {
 
 pub struct Curve {
     pub color: Color,
-    /// Deckkraft der Flaeche, 0 = nur Linie
+    /// Opacity of the area, 0 draws only the line
     pub fill: f32,
-    /// Zusammenhaengende Stuecke, dazwischen fehlen Messwerte
+    /// Connected parts, values are missing in between
     pub runs: Box<[Box<[Point]>]>,
 }
 
-/// Stelle, gemessen von oben links: in CSS-Pixeln, bei `line` als Anteil von 0 bis 1
+/// Measured from the top left, in CSS pixels or as a share from 0 to 1
 #[derive(Clone, Copy)]
 pub struct Position {
     pub x: f32,
@@ -25,7 +24,6 @@ pub struct Position {
 }
 
 impl Point {
-    /// Stelle auf der Linie
     pub(super) const fn top(&self) -> Position {
         Position {
             x: self.x,
@@ -33,7 +31,6 @@ impl Point {
         }
     }
 
-    /// Stelle darunter, an der die Flaeche endet
     pub(super) const fn bottom(&self) -> Position {
         Position {
             x: self.x,
@@ -42,20 +39,18 @@ impl Point {
     }
 }
 
-/// Wert zwischen `from` und `to`, `share` laeuft von 0 bis 1
 pub(super) const fn mix(from: f32, to: f32, share: f32) -> f32 {
     from + (to - from) * share
 }
 
-/// Stueck einer Kurve zwischen zwei Messpunkten, in CSS-Pixeln
+/// In CSS pixels
 struct Segment {
     a: Point,
     z: Point,
 }
 
 impl Segment {
-    /// Quadrierter Abstand zur Linie, zum Vergleichen braucht es keine Wurzel
-    fn distance(&self, Position { x, y }: Position) -> f32 {
+    fn squared_distance(&self, Position { x, y }: Position) -> f32 {
         let Self { a, z } = self;
         let (ax, ay) = (a.x - x, a.y - y);
         let (dx, dy) = (z.x - a.x, z.y - a.y);
@@ -64,7 +59,6 @@ impl Segment {
         (ax + dx * along).powi(2) + (ay + dy * along).powi(2)
     }
 
-    /// Liegt die Stelle in der Flaeche zwischen Linie und Unterkante?
     fn covers(&self, Position { x, y }: Position) -> bool {
         let Self { a, z } = self;
         let share = (x - a.x) / (z.x - a.x);
@@ -73,21 +67,20 @@ impl Segment {
     }
 }
 
-/// Anfang und Ende aller Stuecke, ein einzelner Punkt ist sein eigenes
+/// A single point is its own start and end
 fn pairs(run: &[Point]) -> impl Iterator<Item = (&Point, &Point)> {
     run.windows(run.len().clamp(1, 2))
         .map(|points| (&points[0], &points[points.len() - 1]))
 }
 
-/// Der Teil von `run`, dessen Stuecke den Bereich `from` bis `to` beruehren. Die Punkte sind nach
-/// x sortiert, deshalb reicht eine Binaersuche
+/// The part of `run` whose segments touch `from..=to`. Points are sorted by x
 fn between(run: &[Point], from: f32, to: f32) -> &[Point] {
     let first = run.partition_point(|p| p.x < from);
     let end = run.partition_point(|p| p.x <= to);
     if first == run.len() || end == 0 {
         return &[];
     }
-    // Je ein Punkt davor und danach, dort beginnen und enden die Stuecke am Rand
+    // Segments at the edge start or end one point outside
     &run[first.saturating_sub(1)..(end + 1).min(run.len())]
 }
 
@@ -96,7 +89,6 @@ impl Curve {
         self.runs.iter().flat_map(|run| pairs(run))
     }
 
-    /// Nur Stuecke, die hoechstens `reach` links oder rechts der Stelle liegen
     fn segments(&self, at: Position, size: Size, reach: f32) -> impl Iterator<Item = Segment> {
         let from = (at.x - reach) / size.width;
         let to = (at.x + reach) / size.width;
@@ -114,11 +106,10 @@ impl Curve {
             })
     }
 
-    /// Quadrierter Abstand zur Linie, None ausserhalb der Reichweite
-    fn distance(&self, at: Position, size: Size) -> Option<f32> {
+    fn squared_distance(&self, at: Position, size: Size) -> Option<f32> {
         const REACH: f32 = 8.0;
         self.segments(at, size, REACH)
-            .map(|segment| segment.distance(at))
+            .map(|segment| segment.squared_distance(at))
             .filter(|distance| *distance <= REACH * REACH)
             .min_by(f32::total_cmp)
     }
@@ -128,13 +119,12 @@ impl Curve {
     }
 }
 
-/// Welche Kurve liegt an dieser Stelle?
-/// Zuerst zaehlt die naechste Linie, danach die Flaeche, in der die Stelle liegt
+/// The nearest line wins, then the area that contains the position
 pub fn hit(curves: &[Curve], at: Position, size: Size) -> Option<usize> {
-    // Die letzte Kurve liegt obenauf und gewinnt bei Gleichstand
+    // The last curve is on top and wins ties
     let top_down = || curves.iter().enumerate().rev();
     let line = top_down()
-        .filter_map(|(i, curve)| Some((i, curve.distance(at, size)?)))
+        .filter_map(|(i, curve)| Some((i, curve.squared_distance(at, size)?)))
         .min_by(|(_, a), (_, b)| a.total_cmp(b))
         .map(|(i, _)| i);
     let area = || top_down().find(|(_, curve)| curve.covers(at, size));
@@ -150,7 +140,6 @@ pub(super) mod tests {
         height: 100.0,
     };
 
-    /// Waagrechte Kurve ueber die ganze Breite, die Flaeche reicht bis `floor`
     pub(in crate::plot) fn flat(y: f32, floor: f32, fill: f32) -> Curve {
         let point = |x| Point { x, y, floor };
         Curve {
@@ -165,33 +154,28 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn linie_treffen() {
+    fn hits_line() {
         let curves = [flat(0.2, 1.0, 0.0), flat(0.3, 1.0, 0.0)];
         assert_eq!(hit(&curves, at(50.0, 22.0), SIZE), Some(0));
         assert_eq!(hit(&curves, at(50.0, 28.0), SIZE), Some(1));
-        // Bis 8 Pixel daneben zaehlt noch
         assert_eq!(hit(&curves, at(50.0, 38.0), SIZE), Some(1));
         assert_eq!(hit(&curves, at(50.0, 39.0), SIZE), None);
-        // Bei Gleichstand gewinnt die obere
         let same = [flat(0.2, 1.0, 0.0), flat(0.2, 1.0, 0.0)];
         assert_eq!(hit(&same, at(50.0, 20.0), SIZE), Some(1));
         assert_eq!(hit(&[], at(50.0, 20.0), SIZE), None);
     }
 
     #[test]
-    fn flaeche_treffen() {
-        // Gestapelt: die zweite Kurve liegt auf der ersten
+    fn hits_area() {
         let curves = [flat(0.6, 1.0, 0.35), flat(0.2, 0.6, 0.35)];
         assert_eq!(hit(&curves, at(25.0, 80.0), SIZE), Some(0));
         assert_eq!(hit(&curves, at(25.0, 40.0), SIZE), Some(1));
         assert_eq!(hit(&curves, at(25.0, 5.0), SIZE), None);
-        // Nah an der Linie zaehlt sie, auch wenn die Stelle in der anderen Flaeche liegt
         assert_eq!(hit(&curves, at(25.0, 57.0), SIZE), Some(0));
     }
 
-    /// Die Binaersuche muss dieselben Stuecke finden wie der Vergleich mit jedem einzelnen
     #[test]
-    fn stuecke_im_bereich() {
+    fn segments_in_range() {
         let point = |x: i32| Point {
             x: x as f32,
             y: 0.0,
@@ -212,7 +196,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn einzelner_punkt() {
+    fn single_point() {
         let point = Point {
             x: 0.5,
             y: 0.5,
