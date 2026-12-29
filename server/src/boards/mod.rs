@@ -221,7 +221,7 @@ impl Panel {
         if above.iter().any(Option::is_some) && below.iter().any(Option::is_some) {
             return Err("warn/critical und warn_below/critical_below nicht mischen");
         }
-        if self.steps().windows(2).any(|s| s[0].from >= s[1].from) {
+        if !self.steps().is_sorted_by(|a, b| a.from < b.from) {
             return Err("critical muss strenger sein als warn");
         }
         Ok(())
