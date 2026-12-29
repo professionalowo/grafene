@@ -34,54 +34,85 @@ pub struct Size {
     pub height: f32,
 }
 
-/// Welche Kurve liegt an dieser Stelle?
-/// Zuerst zaehlt die naechste Linie, danach die Flaeche, in der die Stelle liegt
-pub fn hit(
-    curves: &[Curve],
-    Position { x, y }: Position,
-    Size { width, height }: Size,
-) -> Option<usize> {
-    const REACH: f32 = 8.0;
-    // Quadriert, zum Vergleichen braucht es keine Wurzel
-    let distance = |a: &Point, z: &Point| {
-        let (ax, ay) = (a.x * width - x, a.y * height - y);
-        let (dx, dy) = ((z.x - a.x) * width, (z.y - a.y) * height);
+/// Wert zwischen `from` und `to`, `share` laeuft von 0 bis 1
+fn mix(from: f32, to: f32, share: f32) -> f32 {
+    from + (to - from) * share
+}
+
+/// Stueck einer Kurve zwischen zwei Messpunkten, in CSS-Pixeln
+struct Segment {
+    a: Point,
+    z: Point,
+}
+
+impl Segment {
+    /// Quadrierter Abstand zur Linie, zum Vergleichen braucht es keine Wurzel
+    fn distance(&self, Position { x, y }: Position) -> f32 {
+        let Self { a, z } = self;
+        let (ax, ay) = (a.x - x, a.y - y);
+        let (dx, dy) = (z.x - a.x, z.y - a.y);
         let along = -(ax * dx + ay * dy) / (dx * dx + dy * dy).max(1e-6);
         let along = along.clamp(0.0, 1.0);
         (ax + dx * along).powi(2) + (ay + dy * along).powi(2)
-    };
-    let inside = |a: &Point, z: &Point| {
-        let share = (x / width - a.x) / (z.x - a.x);
-        let mix = |from: f32, to: f32| (from + (to - from) * share) * height;
-        (0.0..=1.0).contains(&share) && (mix(a.y, z.y)..=mix(a.floor, z.floor)).contains(&y)
-    };
+    }
+
+    /// Liegt die Stelle in der Flaeche zwischen Linie und Unterkante?
+    fn covers(&self, Position { x, y }: Position) -> bool {
+        let Self { a, z } = self;
+        let share = (x - a.x) / (z.x - a.x);
+        let (top, bottom) = (mix(a.y, z.y, share), mix(a.floor, z.floor, share));
+        (0.0..=1.0).contains(&share) && (top..=bottom).contains(&y)
+    }
+}
+
+impl Curve {
+    /// Nur Stuecke, die hoechstens `reach` links oder rechts der Stelle liegen
+    fn segments(&self, at: Position, size: Size, reach: f32) -> impl Iterator<Item = Segment> {
+        let near = move |a: &Point, z: &Point| {
+            a.x * size.width - reach <= at.x && at.x <= z.x * size.width + reach
+        };
+        let scale = move |p: &Point| Point {
+            x: p.x * size.width,
+            y: p.y * size.height,
+            floor: p.floor * size.height,
+        };
+        self.runs
+            .iter()
+            // Ein einzelner Punkt ist sein eigenes Stueck
+            .flat_map(|run| run.windows(run.len().clamp(1, 2)))
+            .map(|points| (&points[0], &points[points.len() - 1]))
+            .filter(move |(a, z)| near(a, z))
+            .map(move |(a, z)| Segment {
+                a: scale(a),
+                z: scale(z),
+            })
+    }
+
+    /// Quadrierter Abstand zur Linie, None ausserhalb der Reichweite
+    fn distance(&self, at: Position, size: Size) -> Option<f32> {
+        const REACH: f32 = 8.0;
+        self.segments(at, size, REACH)
+            .map(|segment| segment.distance(at))
+            .filter(|distance| *distance <= REACH * REACH)
+            .min_by(f32::total_cmp)
+    }
+
+    fn covers(&self, at: Position, size: Size) -> bool {
+        self.fill > 0.0 && self.segments(at, size, 0.0).any(|s| s.covers(at))
+    }
+}
+
+/// Welche Kurve liegt an dieser Stelle?
+/// Zuerst zaehlt die naechste Linie, danach die Flaeche, in der die Stelle liegt
+pub fn hit(curves: &[Curve], at: Position, size: Size) -> Option<usize> {
     // Die letzte Kurve liegt obenauf und gewinnt bei Gleichstand
     let top_down = || curves.iter().enumerate().rev();
-    top_down()
-        .filter_map(|(i, curve)| {
-            let segments = curve.runs.iter().flat_map(|run| {
-                // Ein einzelner Punkt ist sein eigenes Linienstueck
-                run.windows(run.len().clamp(1, 2))
-            });
-            let nearest = segments
-                .map(|pair| (&pair[0], &pair[pair.len() - 1]))
-                // Weiter links oder rechts liegende Stuecke koennen nicht nah genug sein
-                .filter(|(a, z)| a.x * width - REACH <= x && x <= z.x * width + REACH)
-                .map(|(a, z)| distance(a, z))
-                .min_by(f32::total_cmp)?;
-            (nearest <= REACH * REACH).then_some((i, nearest))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
-        .or_else(|| {
-            top_down()
-                .filter(|(_, curve)| curve.fill > 0.0)
-                .find(|(_, curve)| {
-                    let mut pairs = curve.runs.iter().flat_map(|run| run.windows(2));
-                    pairs.any(|pair| inside(&pair[0], &pair[1]))
-                })
-                .map(|(i, _)| i)
-        })
+    let line = top_down()
+        .filter_map(|(i, curve)| Some((i, curve.distance(at, size)?)))
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map(|(i, _)| i);
+    let area = || top_down().find(|(_, curve)| curve.covers(at, size));
+    line.or_else(|| area().map(|(i, _)| i))
 }
 
 /// Ueberstand der Zeichenflaeche in CSS-Pixeln, damit Linien am Rand nicht halbiert werden
