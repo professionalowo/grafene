@@ -290,12 +290,12 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                     .into_any()
                 }).collect_view()}
             </nav>
-            <div class="ranges" role="group" aria-label="Zeitraum">
+            <select aria-label="Zeitraum"
+                on:change=move |e| if let Ok(seconds) = event_target_value(&e).parse() { range.set(seconds) }>
                 {RANGES.map(|(seconds, label)| view! {
-                    <button aria-pressed=move || (range.get() == seconds).to_string()
-                        on:click=move |_| range.set(seconds)>{label}</button>
+                    <option value=seconds.to_string() selected=seconds == DEFAULT_RANGE>{label}</option>
                 }).collect_view()}
-            </div>
+            </select>
             <ThemeSwitch />
             <button on:click=logout>"Abmelden"</button>
         </header>

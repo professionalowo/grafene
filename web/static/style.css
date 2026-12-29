@@ -40,12 +40,11 @@ button:hover { background: var(--grid); }
 .primary:disabled { opacity: .6; }
 
 header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
-nav, .ranges { align-items: center; display: flex; flex-wrap: wrap; gap: 2px; }
+nav { align-items: center; display: flex; flex-wrap: wrap; gap: 2px; }
 nav a { color: var(--ink2); text-decoration: none; padding: 5px 10px; border-radius: 6px; }
 nav a:hover { background: var(--grid); }
-nav a[aria-current=page], .ranges button[aria-pressed=true] { color: var(--ink); font-weight: 600; background: var(--grid); }
-.ranges { margin-left: auto; }
-.ranges button { color: var(--ink2); }
+nav a[aria-current=page] { color: var(--ink); font-weight: 600; background: var(--grid); }
+select { margin-left: auto; padding: 5px 8px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; cursor: pointer; }
 
 .notice { margin: 12px 16px 0; padding: 8px 12px; border: 1px solid var(--critical); border-radius: 8px; background: var(--surface); }
 pre { margin: 6px 0 0; white-space: pre-wrap; }
@@ -145,6 +144,6 @@ th:first-child, td:first-child { text-align: left; }
 @media (max-width: 900px) {
   .panel { grid-column: span 24 !important; }
   .panel.Stat, .panel.Gauge { grid-column: span 12 !important; }
-  .ranges { margin-left: 0; }
+  select { margin-left: 0; }
   main { padding: 4px 8px 24px; }
 }
