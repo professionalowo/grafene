@@ -1,0 +1,306 @@
+//! Liest die Dashboards aus einer TOML-Datei. Das Format ist in dashboards.toml beschrieben.
+use grafene_shared::{Kind, Level, Unit};
+use serde::Deserialize;
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+
+/// Gilt, wenn in der Config keine eigene Datei angegeben ist
+const BUILT_IN: &str = include_str!("../../dashboards.toml");
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Boards {
+    /// Container mit fester Farbe
+    #[serde(default)]
+    pub containers: Vec<String>,
+    #[serde(rename = "dashboard")]
+    pub list: Vec<Board>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Board {
+    pub uid: String,
+    pub title: String,
+    #[serde(rename = "row")]
+    pub rows: Vec<Row>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Row {
+    pub title: String,
+    #[serde(rename = "panel")]
+    pub panels: Vec<Panel>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Panel {
+    #[serde(rename = "type")]
+    pub kind: Kind,
+    pub title: String,
+    #[serde(default)]
+    pub desc: String,
+    query: Option<String>,
+    legend: Option<String>,
+    /// Nach dem Laden immer gefuellt, auch wenn in der Datei nur `query` steht
+    #[serde(default)]
+    pub queries: Vec<Query>,
+    #[serde(default)]
+    pub unit: Unit,
+    pub decimals: Option<u8>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    warn: Option<f64>,
+    critical: Option<f64>,
+    warn_below: Option<f64>,
+    critical_below: Option<f64>,
+    w: Option<u8>,
+    h: Option<u8>,
+    #[serde(default)]
+    pub stacked: bool,
+    #[serde(default)]
+    pub by_container: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Query {
+    pub query: String,
+    #[serde(default)]
+    pub legend: String,
+}
+
+impl Panel {
+    /// Breite und Hoehe
+    pub fn size(&self) -> (u8, u8) {
+        let (w, h) = match self.kind {
+            Kind::Stat => (6, 5),
+            Kind::State => (24, 4),
+            Kind::Gauge => (4, 6),
+            Kind::Bars | Kind::Chart => (12, 8),
+        };
+        (self.w.unwrap_or(w), self.h.unwrap_or(h))
+    }
+
+    pub fn steps(&self) -> Vec<(f64, Level)> {
+        let mut steps = vec![];
+        if self.warn_below.is_some() || self.critical_below.is_some() {
+            // Von unten nach oben: rot, gelb, gruen
+            let mut from = f64::MIN;
+            for (limit, level) in [
+                (self.critical_below, Level::Critical),
+                (self.warn_below, Level::Warn),
+            ] {
+                if let Some(limit) = limit {
+                    steps.push((from, level));
+                    from = limit;
+                }
+            }
+            steps.push((from, Level::Good));
+        } else if self.warn.is_some() || self.critical.is_some() {
+            steps.push((f64::MIN, Level::Good));
+            steps.extend(self.warn.map(|v| (v, Level::Warn)));
+            steps.extend(self.critical.map(|v| (v, Level::Critical)));
+        }
+        steps
+    }
+
+    fn prepare(&mut self, containers: &str) -> Result<(), &'static str> {
+        match (self.query.take(), self.queries.is_empty()) {
+            (Some(query), true) => {
+                self.queries.push(Query {
+                    query,
+                    legend: self.legend.take().unwrap_or_default(),
+                });
+            }
+            (None, false) if self.legend.is_none() => {}
+            (None, false) => return Err("legend gehoert bei queries in die einzelnen Eintraege"),
+            (Some(_), false) => return Err("entweder query oder queries angeben, nicht beides"),
+            (None, true) => return Err("query fehlt"),
+        }
+        for q in &mut self.queries {
+            q.query = q.query.replace("$containers", containers);
+        }
+        let above = self.warn.is_some() || self.critical.is_some();
+        let below = self.warn_below.is_some() || self.critical_below.is_some();
+        if above && below {
+            return Err("warn/critical und warn_below/critical_below nicht mischen");
+        }
+        if self.steps().windows(2).any(|s| s[0].0 >= s[1].0) {
+            return Err("critical muss strenger sein als warn");
+        }
+        let (w, h) = self.size();
+        if !(1..=24).contains(&w) || !(1..=40).contains(&h) {
+            return Err("w muss 1-24 sein und h 1-40");
+        }
+        if matches!((self.min, self.max), (Some(min), Some(max)) if min >= max) {
+            return Err("min muss kleiner sein als max");
+        }
+        Ok(())
+    }
+}
+
+fn parse(text: &str) -> Result<Boards, String> {
+    let mut boards: Boards = toml::from_str(text).map_err(|e| e.to_string())?;
+    if boards.list.is_empty() {
+        return Err("kein Dashboard angelegt".into());
+    }
+    if boards.containers.len() > 8 {
+        return Err("containers: hoechstens 8, mehr Farben sind nicht unterscheidbar".into());
+    }
+    let containers = boards.containers.join("|");
+    let mut uids = HashSet::new();
+    for board in &mut boards.list {
+        let uid = &board.uid;
+        if uid.is_empty()
+            || !uid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        {
+            return Err(format!("uid \"{uid}\": nur a-z, 0-9, - und _ erlaubt"));
+        }
+        if !uids.insert(uid.clone()) {
+            return Err(format!("uid \"{uid}\" ist doppelt"));
+        }
+        for panel in board.rows.iter_mut().flat_map(|r| &mut r.panels) {
+            panel
+                .prepare(&containers)
+                .map_err(|e| format!("Dashboard \"{uid}\", Panel \"{}\": {e}", panel.title))?;
+        }
+    }
+    Ok(boards)
+}
+
+/// Haelt den letzten gueltigen Stand und liest die Datei neu ein, wenn sie sich geaendert hat
+pub struct Store {
+    path: Option<PathBuf>,
+    state: Mutex<State>,
+}
+
+struct State {
+    text: String,
+    boards: Arc<Boards>,
+    error: Option<String>,
+}
+
+impl Store {
+    pub fn open(path: Option<PathBuf>) -> Result<Self, String> {
+        let text = match &path {
+            Some(p) => std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?,
+            None => BUILT_IN.to_owned(),
+        };
+        let boards = parse(&text).map_err(|e| match &path {
+            Some(p) => format!("{}: {e}", p.display()),
+            None => e,
+        })?;
+        Ok(Self {
+            path,
+            state: Mutex::new(State {
+                text,
+                boards: Arc::new(boards),
+                error: None,
+            }),
+        })
+    }
+
+    /// Aktuelle Dashboards und, falls die Datei gerade kaputt ist, der Grund
+    pub fn get(&self) -> (Arc<Boards>, Option<String>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(path) = &self.path {
+            match std::fs::read_to_string(path) {
+                Ok(text) if text == state.text => {}
+                Ok(text) => {
+                    match parse(&text) {
+                        Ok(boards) => {
+                            println!("{} neu geladen", path.display());
+                            state.boards = Arc::new(boards);
+                            state.error = None;
+                        }
+                        Err(e) => {
+                            eprintln!("{}: {e}", path.display());
+                            state.error = Some(e);
+                        }
+                    }
+                    state.text = text;
+                }
+                Err(e) => {
+                    // Text vergessen, damit die Datei nach ihrer Rueckkehr sicher neu gelesen wird
+                    state.text.clear();
+                    state.error = Some(format!("{}: {e}", path.display()));
+                }
+            }
+        }
+        (state.boards.clone(), state.error.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn panel(fields: &str) -> Result<Boards, String> {
+        parse(&format!(
+            "containers = ['a', 'b']\n[[dashboard]]\nuid = 'x'\ntitle = 'X'\n[[dashboard.row]]\ntitle = 'R'\n[[dashboard.row.panel]]\ntype = 'stat'\ntitle = 'P'\n{fields}"
+        ))
+    }
+
+    #[test]
+    fn mitgelieferte_datei_ist_gueltig() {
+        assert_eq!(parse(BUILT_IN).unwrap().list.len(), 5);
+    }
+
+    #[test]
+    fn felder() {
+        let b = panel("query = 'x{name=~\"$containers\"}'\nwarn_below = 600").unwrap();
+        let p = &b.list[0].rows[0].panels[0];
+        assert_eq!(p.queries[0].query, "x{name=~\"a|b\"}");
+        assert_eq!(p.steps(), [(f64::MIN, Level::Warn), (600.0, Level::Good)]);
+        assert_eq!(p.size(), (6, 5));
+        let b = panel("query = 'x'\nwarn_below = 99\ncritical_below = 90").unwrap();
+        assert_eq!(
+            b.list[0].rows[0].panels[0].steps(),
+            [
+                (f64::MIN, Level::Critical),
+                (90.0, Level::Warn),
+                (99.0, Level::Good)
+            ]
+        );
+    }
+
+    #[test]
+    fn fehler_werden_gemeldet() {
+        for (fields, part) in [
+            ("", "query fehlt"),
+            ("query = 'x'\nqueries = [{ query = 'y' }]", "nicht beides"),
+            ("query = 'x'\nwarn = 5\ncritical = 3", "strenger"),
+            ("query = 'x'\nwarn = 5\nwarn_below = 3", "nicht mischen"),
+            ("query = 'x'\nw = 25", "1-24"),
+            ("query = 'x'\nfarbe = 'rot'", "farbe"),
+            ("query = 'x'\nunit = 'liter'", "liter"),
+        ] {
+            let error = panel(fields).unwrap_err();
+            assert!(error.contains(part), "{fields}: {error}");
+        }
+    }
+
+    #[test]
+    fn neu_laden() {
+        let path = std::env::temp_dir().join(format!("grafene-test-{}.toml", std::process::id()));
+        std::fs::write(&path, BUILT_IN).unwrap();
+        let store = Store::open(Some(path.clone())).unwrap();
+        std::fs::write(&path, "kaputt").unwrap();
+        let (boards, error) = store.get();
+        assert!(boards.list.len() == 5 && error.is_some());
+        std::fs::write(&path, BUILT_IN.replacen("Übersicht", "Neu", 1)).unwrap();
+        let (boards, error) = store.get();
+        assert!(boards.list[0].title == "Neu" && error.is_none());
+        std::fs::remove_file(&path).unwrap();
+        let (boards, error) = store.get();
+        assert!(boards.list[0].title == "Neu" && error.is_some());
+    }
+}

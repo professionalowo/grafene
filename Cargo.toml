@@ -1,6 +1,6 @@
 [workspace]
-members = ["shared"]
-default-members = ["shared"]
+members = ["shared", "server"]
+default-members = ["server"]
 resolver = "3"
 
 [workspace.package]

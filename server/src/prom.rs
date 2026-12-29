@@ -1,0 +1,326 @@
+//! Fragt Prometheus ab und fuellt die Dashboards mit Werten.
+use crate::boards;
+use futures_util::future::{join_all, try_join, try_join_all};
+use grafene_shared::{Board, Data, Grid, Kind, Panel, Row, Series};
+use serde::Deserialize;
+use std::{
+    collections::BTreeMap,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+const SCRAPE_INTERVAL: i64 = 60;
+const MAX_POINTS: i64 = 400;
+
+#[derive(Clone)]
+pub struct Prometheus {
+    http: reqwest::Client,
+    url: String,
+}
+
+type Labels = BTreeMap<String, String>;
+
+#[derive(Deserialize)]
+struct Response {
+    data: Option<ResultData>,
+    error: Option<String>,
+}
+#[derive(Deserialize)]
+struct ResultData {
+    result: Vec<Sample>,
+}
+#[derive(Deserialize)]
+struct Sample {
+    metric: Labels,
+    /// Bei /query
+    value: Option<(f64, String)>,
+    /// Bei /query_range
+    #[serde(default)]
+    values: Vec<(f64, String)>,
+}
+
+/// NaN und Inf zaehlen als "kein Wert"
+fn parse(value: &str) -> Option<f64> {
+    value.parse().ok().filter(|v: &f64| v.is_finite())
+}
+
+fn legend(template: &str, labels: &Labels) -> String {
+    let mut out = template.to_owned();
+    for (key, value) in labels {
+        out = out.replace(&format!("{{{{{key}}}}}"), value);
+    }
+    out
+}
+
+fn grid(now: i64, range: u32) -> Grid {
+    let range = i64::from(range);
+    // Auf ganze Abfrageintervalle gerundet, sonst springen die Kurven bei jeder Aktualisierung
+    let step = (range / MAX_POINTS / SCRAPE_INTERVAL + 1) * SCRAPE_INTERVAL;
+    let end = now / step * step;
+    let len = range / step + 1;
+    Grid {
+        start: end - (len - 1) * step,
+        step,
+        len: len as usize,
+    }
+}
+
+impl Prometheus {
+    pub fn new(url: &str) -> reqwest::Result<Self> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .build()?;
+        Ok(Self {
+            http,
+            url: url.trim_end_matches('/').to_owned(),
+        })
+    }
+
+    async fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Vec<Sample>, String> {
+        let request = self
+            .http
+            .get(format!("{}/api/v1/{path}", self.url))
+            .query(params);
+        let response = request.send().await.map_err(|e| {
+            eprintln!("Prometheus: {e:?}");
+            "Prometheus nicht erreichbar".to_owned()
+        })?;
+        let body: Response = response.json().await.map_err(|e| {
+            eprintln!("Prometheus: {e:?}");
+            "Unerwartete Antwort von Prometheus".to_owned()
+        })?;
+        match (body.data, body.error) {
+            (Some(data), None) => Ok(data.result),
+            (_, error) => Err(error.unwrap_or_else(|| "Leere Antwort von Prometheus".to_owned())),
+        }
+    }
+
+    pub async fn board(&self, def: &boards::Board, containers: &[String], range: u32) -> Board {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let grid = grid(now, range);
+        let rows = join_all(def.rows.iter().map(|row| async move {
+            let panels = join_all(
+                row.panels
+                    .iter()
+                    .map(|p| self.panel(p, containers, now, grid)),
+            )
+            .await;
+            Row {
+                title: row.title.clone(),
+                panels,
+            }
+        }))
+        .await;
+        Board {
+            uid: def.uid.clone(),
+            grid,
+            rows,
+            config_error: None,
+        }
+    }
+
+    async fn panel(
+        &self,
+        def: &boards::Panel,
+        containers: &[String],
+        now: i64,
+        grid: Grid,
+    ) -> Panel {
+        let data = self
+            .data(def, containers, now, grid)
+            .await
+            .unwrap_or_else(|error| {
+                eprintln!("Panel \"{}\": {error}", def.title);
+                Data {
+                    error: Some(error),
+                    ..Data::default()
+                }
+            });
+        let (w, h) = def.size();
+        Panel {
+            kind: def.kind,
+            title: def.title.clone(),
+            desc: def.desc.clone(),
+            w,
+            h,
+            unit: def.unit,
+            decimals: def.decimals,
+            min: def.min,
+            max: def.max,
+            steps: def.steps(),
+            stacked: def.stacked,
+            data,
+        }
+    }
+
+    async fn data(
+        &self,
+        def: &boards::Panel,
+        containers: &[String],
+        now: i64,
+        grid: Grid,
+    ) -> Result<Data, String> {
+        let want_now = def.kind != Kind::Chart;
+        let want_series = matches!(def.kind, Kind::Chart | Kind::Stat);
+        // Wie $__rate_interval bei Grafana: mindestens vier Messungen
+        let window = (grid.step + SCRAPE_INTERVAL).max(4 * SCRAPE_INTERVAL);
+
+        let results = try_join_all(def.queries.iter().map(|q| async move {
+            let template = &q.legend;
+            let query = q.query.replace("$rate", &format!("{window}s"));
+            let instant = async {
+                if !want_now {
+                    return Ok(vec![]);
+                }
+                self.get(
+                    "query",
+                    &[("query", query.clone()), ("time", now.to_string())],
+                )
+                .await
+            };
+            let range = async {
+                if !want_series {
+                    return Ok(vec![]);
+                }
+                let end = grid.start + (grid.len as i64 - 1) * grid.step;
+                self.get(
+                    "query_range",
+                    &[
+                        ("query", query.clone()),
+                        ("start", grid.start.to_string()),
+                        ("end", end.to_string()),
+                        ("step", grid.step.to_string()),
+                    ],
+                )
+                .await
+            };
+            let (instant, range) = try_join(instant, range).await?;
+            let current = instant
+                .iter()
+                .filter_map(|s| Some((legend(template, &s.metric), parse(&s.value.as_ref()?.1)?)));
+            let mut series: Vec<_> = range
+                .iter()
+                .map(|s| Series {
+                    name: legend(template, &s.metric),
+                    color: 0,
+                    points: points(s, grid),
+                })
+                .collect();
+            series.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok::<_, String>((current.collect::<Vec<_>>(), series))
+        }))
+        .await?;
+
+        let (mut current, mut series) = (vec![], vec![]);
+        for (c, s) in results {
+            current.extend(c);
+            series.extend(s);
+        }
+        if def.kind == Kind::State {
+            current.sort_by(|a: &(String, f64), b| a.0.cmp(&b.0));
+        }
+        if def.by_container {
+            series = fold_containers(series, containers, grid.len);
+        } else {
+            for (i, s) in series.iter_mut().enumerate() {
+                s.color = if i < 8 { i as u8 + 1 } else { 0 };
+            }
+        }
+        Ok(Data {
+            now: current,
+            series,
+            error: None,
+        })
+    }
+}
+
+fn points(sample: &Sample, grid: Grid) -> Vec<Option<f64>> {
+    let mut points = vec![None; grid.len];
+    for (time, value) in &sample.values {
+        let index = (*time as i64 - grid.start) / grid.step;
+        if let Some(point) = usize::try_from(index).ok().and_then(|i| points.get_mut(i)) {
+            *point = parse(value);
+        }
+    }
+    points
+}
+
+/// Feste Farbe je Dienst, alle anderen Container werden zu einer grauen Kurve addiert
+fn fold_containers(series: Vec<Series>, containers: &[String], len: usize) -> Vec<Series> {
+    let mut known = vec![];
+    let mut rest: Option<Series> = None;
+    for mut s in series {
+        if let Some(slot) = containers.iter().position(|name| *name == s.name) {
+            s.color = slot as u8 + 1;
+            known.push(s);
+            continue;
+        }
+        let sum = rest.get_or_insert_with(|| Series {
+            name: "Übrige".to_owned(),
+            color: 0,
+            points: vec![None; len],
+        });
+        for (total, value) in sum.points.iter_mut().zip(s.points) {
+            if let Some(value) = value {
+                *total = Some(total.unwrap_or(0.0) + value);
+            }
+        }
+    }
+    known.sort_by_key(|s| s.color);
+    known.extend(rest);
+    known
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use grafene_shared::RANGES;
+
+    #[test]
+    fn zeitachse() {
+        for (range, _) in RANGES {
+            let now = 1_798_501_909;
+            let g = grid(now, range);
+            let end = g.start + (g.len as i64 - 1) * g.step;
+            assert_eq!(g.step % SCRAPE_INTERVAL, 0);
+            assert!(end <= now && now - end < g.step);
+            assert!(g.len as i64 <= MAX_POINTS + 1 && g.len > 50);
+        }
+    }
+
+    #[test]
+    fn beschriftung() {
+        let labels = Labels::from([
+            ("port".into(), "22".into()),
+            ("protokoll".into(), "TCP".into()),
+        ]);
+        assert_eq!(
+            legend("Port {{port}} {{protokoll}}", &labels),
+            "Port 22 TCP"
+        );
+    }
+
+    #[test]
+    fn container_zusammenfassen() {
+        let s = |name: &str, v| Series {
+            name: name.into(),
+            color: 0,
+            points: vec![v, None],
+        };
+        let out = fold_containers(
+            vec![
+                s("a", Some(1.0)),
+                s("b", Some(2.0)),
+                s("pihole", None),
+                s("jellyfin", None),
+            ],
+            &["jellyfin".into(), "pihole".into()],
+            2,
+        );
+        let names: Vec<_> = out.iter().map(|s| (s.name.as_str(), s.color)).collect();
+        assert_eq!(names, [("jellyfin", 1), ("pihole", 2), ("Übrige", 0)]);
+        assert_eq!(out[2].points, [Some(3.0), None]);
+    }
+}

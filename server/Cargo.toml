@@ -1,0 +1,18 @@
+[package]
+name = "grafene"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+grafene-shared.workspace = true
+serde.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+getrandom = "0.3"
+# Ohne TLS: Prometheus ist nur im internen Docker-Netz erreichbar
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+subtle = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+toml = "0.8"
+tower-http = { version = "0.6", features = ["compression-gzip", "fs", "set-header"] }
