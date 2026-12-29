@@ -8,6 +8,7 @@ use grafene_shared::{Board, BoardInfo, DEFAULT_RANGE, Login, RANGES, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
 use std::time::Duration;
 use title::{Page, Title};
+use wasm_bindgen::{JsCast, prelude::Closure};
 
 const REFRESH: Duration = Duration::from_secs(60);
 
@@ -44,8 +45,42 @@ async fn get<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, Failure> {
     }
 }
 
+/// Ob die Seite gerade dunkel ist, egal ob vom System oder vom Schalter
+#[derive(Clone, Copy)]
+pub struct Dark(pub RwSignal<bool>);
+
+const THEME: &str = "data-theme";
+
+fn chosen_theme() -> Option<String> {
+    document().document_element()?.get_attribute(THEME)
+}
+
+fn watch_theme() -> Dark {
+    let system = window()
+        .match_media("(prefers-color-scheme: dark)")
+        .ok()
+        .flatten();
+    let is_dark = {
+        let system = system.clone();
+        move || match chosen_theme() {
+            Some(theme) => theme == "dark",
+            None => system.as_ref().is_some_and(|s| s.matches()),
+        }
+    };
+    let dark = RwSignal::new(is_dark());
+    if let Some(system) = system {
+        let changed = Closure::<dyn FnMut()>::new(move || dark.set(is_dark()));
+        system.set_onchange(Some(changed.as_ref().unchecked_ref()));
+        // Gilt, solange die Seite offen ist. Das Objekt muss dafuer ebenfalls leben bleiben
+        changed.forget();
+        std::mem::forget(system);
+    }
+    Dark(dark)
+}
+
 #[component]
 fn App() -> impl IntoView {
+    provide_context(watch_theme());
     let view = RwSignal::new(View::Loading);
     let load = move || {
         spawn_local(async move {
@@ -259,7 +294,7 @@ fn Dashboards(boards: Vec<BoardInfo>, view: RwSignal<View>) -> impl IntoView {
                         on:click=move |_| range.set(seconds)>{label}</button>
                 }).collect_view()}
             </div>
-            <ThemeButton />
+            <ThemeSwitch />
             <button on:click=logout>"Abmelden"</button>
         </header>
         {move || error.get().map(|e| view! {
@@ -309,38 +344,26 @@ fn SectionTitle(page: Page, row: usize) -> impl IntoView {
     }
 }
 
-/// Wechselt zwischen Systemeinstellung, hell und dunkel. start.js stellt die Wahl beim Laden her
+/// Folgt dem System, bis man ihn umlegt. start.js stellt die Wahl beim Laden wieder her
 #[component]
-fn ThemeButton() -> impl IntoView {
-    const KEY: &str = "theme";
-    let root = || document().document_element();
-    let theme = RwSignal::new(root().and_then(|r| r.get_attribute("data-theme")));
-    let next = move |_| {
-        let new = match theme.get_untracked().as_deref() {
-            None => Some("light"),
-            Some("light") => Some("dark"),
-            Some(_) => None,
-        };
-        let storage = window().local_storage().ok().flatten();
+fn ThemeSwitch() -> impl IntoView {
+    let dark = expect_context::<Dark>().0;
+    let toggle = move |_| {
+        let new = !dark.get_untracked();
+        let name = if new { "dark" } else { "light" };
+        if let Some(root) = document().document_element() {
+            let _ = root.set_attribute(THEME, name);
+        }
         // Ohne Speicher (etwa blockiert) gilt die Wahl bis zum Neuladen
-        if let Some(root) = root() {
-            let _ = match new {
-                Some(t) => root.set_attribute("data-theme", t),
-                None => root.remove_attribute("data-theme"),
-            };
+        if let Ok(Some(storage)) = window().local_storage() {
+            let _ = storage.set_item("theme", name);
         }
-        if let Some(storage) = storage {
-            let _ = match new {
-                Some(t) => storage.set_item(KEY, t),
-                None => storage.remove_item(KEY),
-            };
-        }
-        theme.set(new.map(str::to_owned));
+        dark.set(new);
     };
-    let label = move || match theme.get().as_deref() {
-        None => "◐ Auto",
-        Some("light") => "☀ Hell",
-        Some(_) => "☾ Dunkel",
-    };
-    view! { <button class="theme" title="Darstellung wechseln" on:click=next>{label}</button> }
+    view! {
+        <button class="switch" role="switch" title="Dunkle Darstellung" aria-label="Dunkle Darstellung"
+            aria-checked=move || dark.get().to_string() on:click=toggle>
+            <span aria-hidden="true">"☀"</span><span aria-hidden="true">"☾"</span>
+        </button>
+    }
 }

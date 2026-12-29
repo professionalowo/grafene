@@ -64,7 +64,10 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .panel:hover .edit, .section:hover .edit, nav:hover .edit, .edit:focus-visible { opacity: 1; }
 @media (hover: none) { .edit { opacity: .6; } }
 .section .rename, nav .rename { flex: none; width: 320px; max-width: 100%; }
-.theme { min-width: 92px; color: var(--ink2); }
+.switch { position: relative; display: flex; justify-content: space-between; align-items: center; width: 50px; height: 26px; padding: 0 6px; font-size: 13px; line-height: 1; color: var(--ink2); background: var(--grid); border-radius: 13px; }
+.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: light-dark(#fff, #55544f); box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .15s; }
+.switch[aria-checked=true]::before { transform: translateX(24px); }
+.switch span { position: relative; }
 .rename { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .rename input { flex: 1; min-width: 0; padding: 2px 6px; font-size: 13px; font-weight: 600; border: 1px solid var(--axis); border-radius: 6px; background: var(--page); }
 .rename button { padding: 2px 7px; }
