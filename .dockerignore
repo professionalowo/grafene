@@ -1,0 +1,7 @@
+*
+!Cargo.toml
+!Cargo.lock
+!dashboards.toml
+!shared
+!server
+!web
