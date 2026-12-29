@@ -428,12 +428,35 @@ fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Box<[Curve]>>, line_width: f32) -> 
     view! { <canvas node_ref=canvas aria-hidden="true"></canvas> }
 }
 
-/// Haengt eine Linie an den Pfad an. `command` ist der Befehl zum ersten Punkt: "M" springt hin,
-/// "L" zieht die Linie von der letzten Stelle weiter
-fn line(path: &mut impl Write, mut command: char, points: impl Iterator<Item = Position>) {
+/// Wie ein SVG-Pfad zum naechsten Punkt kommt
+#[derive(Clone, Copy)]
+enum Command {
+    /// Hinspringen, ohne zu zeichnen
+    Move,
+    /// Linie von der letzten Stelle ziehen
+    Line,
+}
+
+impl Command {
+    const fn letter(self) -> char {
+        match self {
+            Self::Move => 'M',
+            Self::Line => 'L',
+        }
+    }
+}
+
+/// Haengt eine Linie an den Pfad an, `command` gilt fuer den ersten Punkt
+fn line(path: &mut impl Write, mut command: Command, points: impl Iterator<Item = Position>) {
     for Position { x, y } in points {
-        let _ = write!(path, "{command}{:.1} {:.1}", x * 1000.0, y * 1000.0);
-        command = 'L';
+        let _ = write!(
+            path,
+            "{}{:.1} {:.1}",
+            command.letter(),
+            x * 1000.0,
+            y * 1000.0
+        );
+        command = Command::Line;
     }
 }
 
@@ -445,7 +468,7 @@ fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
             for run in &curve.runs {
                 let start = stroke.len();
                 let upper = run.iter().map(|p| Position { x: p.x, y: p.y });
-                line(&mut stroke, 'M', upper);
+                line(&mut stroke, Command::Move, upper);
                 if run.len() == 1 {
                     // Strich der Laenge 0 ergibt einen Punkt
                     stroke.push_str("h0");
@@ -453,7 +476,7 @@ fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
                     // Oben hin wie die Linie, unten zurueck
                     area.push_str(&stroke[start..]);
                     let lower = run.iter().rev().map(|p| Position { x: p.x, y: p.floor });
-                    line(&mut area, 'L', lower);
+                    line(&mut area, Command::Line, lower);
                     area.push('Z');
                 }
             }
