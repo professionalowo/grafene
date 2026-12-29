@@ -9,8 +9,8 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
 /// So viele Abfragen laufen gleichzeitig. Jede braucht Platz fuer ihre Antwort, und jede offene
-/// Verbindung behaelt ihren Lesepuffer
-const PARALLEL: usize = 4;
+/// Verbindung behaelt ihren Lesepuffer. Mehr als 6 machten es auf dem Server nicht mehr schneller
+const PARALLEL: usize = 6;
 /// So oft wird eine Abfrage versucht, wenn Prometheus nicht erreichbar ist
 const ATTEMPTS: u32 = 3;
 /// Pause nach dem ersten Versuch, danach jeweils doppelt so lang
