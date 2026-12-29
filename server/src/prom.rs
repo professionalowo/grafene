@@ -3,20 +3,29 @@ use crate::boards;
 use futures_util::future::{join_all, try_join, try_join_all};
 use grafene_shared::{Board, Color, Data, Grid, Kind, Panel, Reading, Row, Series};
 use serde::{Deserialize, Deserializer, de::Visitor};
+use serde_json::value::RawValue;
 use std::{
+    borrow::{Borrow, Cow},
     collections::BTreeMap,
     fmt,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tokio::sync::Semaphore;
 
 const SCRAPE_INTERVAL: i64 = 60;
 const MAX_POINTS: i64 = 400;
+/// So viele Abfragen laufen gleichzeitig. Jede braucht Platz fuer ihre Antwort, und jede offene
+/// Verbindung behaelt ihren Lesepuffer
+const PARALLEL: usize = 4;
+/// So lange bleiben unbenutzte Verbindungen offen
+const KEEP_OPEN: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
 pub struct Prometheus {
     http: reqwest::Client,
     url: Arc<str>,
+    slots: Arc<Semaphore>,
 }
 
 /// Worauf sich alle Abfragen eines Dashboards beziehen
@@ -27,23 +36,29 @@ struct Scope<'a> {
     grid: Grid,
 }
 
+/// Alles mit 'a zeigt in den Text der Antwort, statt ihn zu kopieren
 #[derive(Deserialize)]
-struct Response {
-    data: Option<ResultData>,
+struct Response<'a> {
+    #[serde(borrow)]
+    data: Option<ResultData<'a>>,
     error: Option<String>,
 }
+
 #[derive(Deserialize)]
-struct ResultData {
-    result: Box<[Sample]>,
+struct ResultData<'a> {
+    #[serde(borrow)]
+    result: Box<[Sample<'a>]>,
 }
+
 #[derive(Deserialize)]
-struct Sample {
-    metric: Labels,
+struct Sample<'a> {
+    #[serde(borrow)]
+    metric: Labels<'a>,
     /// Bei /query
     value: Option<Measurement>,
-    /// Bei /query_range
-    #[serde(default)]
-    values: Box<[Measurement]>,
+    /// Bei /query_range eine Liste von `Measurement`, wird erst in `points` gelesen
+    #[serde(borrow)]
+    values: Option<&'a RawValue>,
 }
 
 /// Kommt als Liste mit zwei Eintraegen, serde fuellt die Felder der Reihe nach
@@ -74,10 +89,20 @@ impl<'de> Deserialize<'de> for Value {
     }
 }
 
-#[derive(Deserialize)]
-struct Labels(BTreeMap<String, String>);
+/// Kopiert nur, wenn im JSON etwas maskiert ist, etwa ein Anfuehrungszeichen
+#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+struct Text<'a>(#[serde(borrow)] Cow<'a, str>);
 
-impl Labels {
+impl Borrow<str> for Text<'_> {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Deserialize)]
+struct Labels<'a>(#[serde(borrow)] BTreeMap<Text<'a>, Text<'a>>);
+
+impl Labels<'_> {
     /// Setzt Labels fuer {{name}} ein. Unbekannte Platzhalter bleiben stehen
     fn fill(&self, template: &str) -> String {
         let mut out = String::new();
@@ -87,7 +112,7 @@ impl Labels {
         {
             out.push_str(text);
             match self.0.get(key) {
-                Some(value) => out.push_str(value),
+                Some(value) => out.push_str(&value.0),
                 None => out.extend(["{{", key, "}}"]),
             }
             rest = tail;
@@ -113,14 +138,24 @@ impl Prometheus {
     pub fn new(url: &str) -> reqwest::Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(15))
+            .pool_idle_timeout(KEEP_OPEN)
             .build()?;
         Ok(Self {
             http,
             url: url.trim_end_matches('/').into(),
+            slots: Arc::new(Semaphore::new(PARALLEL)),
         })
     }
 
-    async fn get(&self, path: &str, params: &[(&str, &str)]) -> Result<Box<[Sample]>, String> {
+    /// `read` macht aus der Antwort das Ergebnis, danach ist ihr Speicher sofort wieder frei
+    async fn get<T>(
+        &self,
+        path: &str,
+        params: &[(&str, &str)],
+        read: impl FnOnce(&[Sample]) -> serde_json::Result<T>,
+    ) -> Result<T, String> {
+        // Schlaegt nur fehl, wenn die Semaphore geschlossen wird, und das passiert nie
+        let _slot = self.slots.acquire().await;
         let request = self
             .http
             .get(format!("{}/api/v1/{path}", self.url))
@@ -129,31 +164,52 @@ impl Prometheus {
             eprintln!("Prometheus: {e:?}");
             "Prometheus nicht erreichbar".to_owned()
         })?;
-        let body: Response = response.json().await.map_err(|e| {
+        let unexpected = |e: &dyn fmt::Debug| {
             eprintln!("Prometheus: {e:?}");
             "Unerwartete Antwort von Prometheus".to_owned()
-        })?;
-        match (body.data, body.error) {
-            (Some(data), None) => Ok(data.result),
+        };
+        let body = response.bytes().await.map_err(|e| unexpected(&e))?;
+        let response: Response = serde_json::from_slice(&body).map_err(|e| unexpected(&e))?;
+        match (response.data, response.error) {
+            (Some(data), None) => read(&data.result).map_err(|e| unexpected(&e)),
             (_, error) => Err(error.unwrap_or_else(|| "Leere Antwort von Prometheus".to_owned())),
         }
     }
 
     /// Werte zu einem Zeitpunkt
-    async fn instant(&self, query: &str, now: i64) -> Result<Box<[Sample]>, String> {
+    async fn instant(&self, query: &str, legend: &str, now: i64) -> Result<Box<[Reading]>, String> {
         let params = [("query", query), ("time", &now.to_string())];
-        self.get("query", &params).await
+        let reading = |sample: &Sample| {
+            Some(Reading {
+                value: sample.value.as_ref()?.value.0?,
+                name: sample.metric.fill(legend),
+            })
+        };
+        self.get("query", &params, |samples| {
+            Ok(samples.iter().filter_map(reading).collect())
+        })
+        .await
     }
 
     /// Verlauf ueber die ganze Zeitachse
-    async fn range(&self, query: &str, grid: Grid) -> Result<Box<[Sample]>, String> {
+    async fn range(&self, query: &str, legend: &str, grid: Grid) -> Result<Box<[Series]>, String> {
         let params = [
             ("query", query),
             ("start", &grid.start.to_string()),
             ("end", &grid.end().to_string()),
             ("step", &grid.step.to_string()),
         ];
-        self.get("query_range", &params).await
+        let series = |sample: &Sample| {
+            Ok(Series {
+                name: sample.metric.fill(legend),
+                points: points(sample.values, grid)?,
+                ..Series::default()
+            })
+        };
+        self.get("query_range", &params, |samples| {
+            samples.iter().map(series).collect()
+        })
+        .await
     }
 
     pub async fn board(&self, def: &boards::Board, containers: &[String], range: u32) -> Board {
@@ -243,31 +299,22 @@ impl Prometheus {
         let instant = async {
             match def.kind {
                 Kind::Chart => Ok(Box::default()),
-                _ => self.instant(&text, now).await,
+                _ => self.instant(&text, &query.legend, now).await,
             }
         };
         let range = async {
             match def.kind {
-                Kind::Chart | Kind::Stat => self.range(&text, grid).await,
+                Kind::Chart | Kind::Stat => self.range(&text, &query.legend, grid).await,
                 _ => Ok(Box::default()),
             }
         };
-        let (instant, range) = try_join(instant, range).await?;
-        let mut series: Box<[_]> = range
-            .iter()
-            .map(|sample| Series {
-                name: sample.metric.fill(&query.legend),
-                query: index,
-                points: points(sample, grid),
-                ..Series::default()
-            })
-            .collect();
+        let (now, mut series) = try_join(instant, range).await?;
         series.sort_by(|a, b| a.name.cmp(&b.name));
+        for s in &mut series {
+            s.query = index;
+        }
         fix_colors(&mut series, def, query);
-        Ok(Answer {
-            now: readings(&instant, &query.legend),
-            series,
-        })
+        Ok(Answer { now, series })
     }
 }
 
@@ -281,16 +328,6 @@ struct Answer {
 fn rate_window(grid: Grid) -> String {
     let seconds = (grid.step + SCRAPE_INTERVAL).max(4 * SCRAPE_INTERVAL);
     format!("{seconds}s")
-}
-
-fn readings(samples: &[Sample], legend: &str) -> Box<[Reading]> {
-    let reading = |sample: &Sample| {
-        Some(Reading {
-            value: sample.value.as_ref()?.value.0?,
-            name: sample.metric.fill(legend),
-        })
-    };
-    samples.iter().filter_map(reading).collect()
 }
 
 /// Uebernimmt die Farben aus dashboards.toml
@@ -315,15 +352,19 @@ fn assign_colors(series: &mut [Series]) {
 }
 
 /// Legt die Messwerte auf die gemeinsame Zeitachse, Luecken bleiben None
-fn points(sample: &Sample, grid: Grid) -> Box<[Option<f64>]> {
+fn points(values: Option<&RawValue>, grid: Grid) -> serde_json::Result<Box<[Option<f64>]>> {
     let mut points = vec![None; grid.len].into_boxed_slice();
-    for Measurement { time, value } in &sample.values {
-        let index = (*time as i64 - grid.start) / grid.step;
+    let values: Box<[Measurement]> = match values {
+        Some(json) => serde_json::from_str(json.get())?,
+        None => Box::default(),
+    };
+    for Measurement { time, value } in values {
+        let index = (time as i64 - grid.start) / grid.step;
         if let Some(point) = usize::try_from(index).ok().and_then(|i| points.get_mut(i)) {
             *point = value.0;
         }
     }
-    points
+    Ok(points)
 }
 
 /// Feste Farbe je Dienst, alle anderen Container werden zu einer grauen Kurve addiert
@@ -373,6 +414,20 @@ mod tests {
     }
 
     #[test]
+    fn punkte_einordnen() {
+        let grid = Grid {
+            start: 60,
+            step: 60,
+            len: 3,
+        };
+        let read = |json: &str| points(Some(serde_json::from_str(json).unwrap()), grid);
+        let out = read(r#"[[60, "1"], [180, "3"], [240, "4"]]"#).unwrap();
+        assert_eq!(*out, [Some(1.0), None, Some(3.0)]);
+        assert!(read(r#"{"a": 1}"#).is_err());
+        assert_eq!(*points(None, grid).unwrap(), [None; 3]);
+    }
+
+    #[test]
     fn zeitachse() {
         for (range, _) in RANGES {
             let now = 1_798_501_909;
@@ -402,10 +457,7 @@ mod tests {
 
     #[test]
     fn beschriftung() {
-        let labels = Labels(BTreeMap::from([
-            ("port".into(), "22".into()),
-            ("protokoll".into(), "TCP".into()),
-        ]));
+        let labels: Labels = serde_json::from_str(r#"{"port": "22", "protokoll": "TCP"}"#).unwrap();
         assert_eq!(labels.fill("Port {{port}} {{protokoll}}"), "Port 22 TCP");
         for (template, text) in [
             ("", ""),
@@ -417,11 +469,13 @@ mod tests {
             assert_eq!(labels.fill(template), text);
         }
         // Eingesetzte Werte sind selbst keine Vorlage
-        let labels = Labels(BTreeMap::from([
-            ("a".into(), "{{b}}".into()),
-            ("b".into(), "x".into()),
-        ]));
+        let labels: Labels =
+            serde_json::from_str(r#"{"a": "{{b}}", "b": "x", "c": "\"\u00e4\""}"#).unwrap();
         assert_eq!(labels.fill("{{a}}"), "{{b}}");
+        // Nur maskierter Text wird kopiert
+        assert_eq!(labels.fill("{{c}}"), "\"ä\"");
+        let borrowed = |key: &str| matches!(labels.0[key].0, Cow::Borrowed(_));
+        assert!(borrowed("a") && !borrowed("c"));
     }
 
     #[test]

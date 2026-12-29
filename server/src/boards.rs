@@ -2,10 +2,12 @@
 use grafene_shared::{Color, Kind, Level, Recolor, Rename, Size, Step, Target, Unit};
 use serde::Deserialize;
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
+    time::SystemTime,
 };
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
@@ -390,8 +392,26 @@ pub struct Store {
 }
 
 struct State {
-    text: String,
+    /// None, wenn die Datei beim naechsten Mal auf jeden Fall gelesen werden soll
+    stamp: Option<Stamp>,
     current: Current,
+}
+
+/// Zeigt eine Aenderung an der Datei, ohne sie zu lesen
+#[derive(PartialEq)]
+struct Stamp {
+    modified: SystemTime,
+    len: u64,
+}
+
+impl Stamp {
+    fn of(path: &Path) -> std::io::Result<Self> {
+        let meta = std::fs::metadata(path)?;
+        Ok(Self {
+            modified: meta.modified()?,
+            len: meta.len(),
+        })
+    }
 }
 
 /// Aktuelle Dashboards und, falls die Datei gerade kaputt ist, der Grund
@@ -403,12 +423,20 @@ pub struct Current {
 
 impl State {
     fn reload(&mut self, path: &Path) {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) if text == self.text => return,
+        // Vor dem Lesen: Aendert sich die Datei dazwischen, wird sie beim naechsten Mal neu gelesen
+        let stamp = Stamp::of(path);
+        if let Ok(stamp) = &stamp
+            && self.stamp.as_ref() == Some(stamp)
+        {
+            return;
+        }
+        let text = match stamp.and_then(|stamp| {
+            self.stamp = Some(stamp);
+            std::fs::read_to_string(path)
+        }) {
             Ok(text) => text,
             Err(e) => {
-                // Text vergessen, damit die Datei nach ihrer Rueckkehr sicher neu gelesen wird
-                self.text.clear();
+                self.stamp = None;
                 self.current.error = Some(format!("{}: {e}", path.display()));
                 return;
             }
@@ -426,15 +454,17 @@ impl State {
                 self.current.error = Some(e);
             }
         }
-        self.text = text;
     }
 }
 
 impl Store {
     pub fn open(path: Option<PathBuf>) -> Result<Self, String> {
+        let stamp = path.as_deref().and_then(|p| Stamp::of(p).ok());
         let text = match &path {
-            Some(p) => std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?,
-            None => BUILT_IN.to_owned(),
+            Some(p) => std::fs::read_to_string(p)
+                .map_err(|e| format!("{}: {e}", p.display()))?
+                .into(),
+            None => Cow::Borrowed(BUILT_IN),
         };
         let boards = parse(&text).map_err(|e| match &path {
             Some(p) => format!("{}: {e}", p.display()),
@@ -443,7 +473,7 @@ impl Store {
         Ok(Self {
             path,
             state: Mutex::new(State {
-                text,
+                stamp,
                 current: Current {
                     boards: Arc::new(boards),
                     error: None,
