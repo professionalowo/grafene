@@ -66,6 +66,14 @@ impl Segment {
 }
 
 impl Curve {
+    /// Anfang und Ende aller Stuecke, ein einzelner Punkt ist sein eigenes
+    fn pairs(&self) -> impl Iterator<Item = (&Point, &Point)> {
+        self.runs
+            .iter()
+            .flat_map(|run| run.windows(run.len().clamp(1, 2)))
+            .map(|points| (&points[0], &points[points.len() - 1]))
+    }
+
     /// Nur Stuecke, die hoechstens `reach` links oder rechts der Stelle liegen
     fn segments(&self, at: Position, size: Size, reach: f32) -> impl Iterator<Item = Segment> {
         let near = move |a: &Point, z: &Point| {
@@ -76,11 +84,7 @@ impl Curve {
             y: p.y * size.height,
             floor: p.floor * size.height,
         };
-        self.runs
-            .iter()
-            // Ein einzelner Punkt ist sein eigenes Stueck
-            .flat_map(|run| run.windows(run.len().clamp(1, 2)))
-            .map(|points| (&points[0], &points[points.len() - 1]))
+        self.pairs()
             .filter(move |(a, z)| near(a, z))
             .map(move |(a, z)| Segment {
                 a: scale(a),
@@ -118,10 +122,23 @@ pub fn hit(curves: &[Curve], at: Position, size: Size) -> Option<usize> {
 /// Ueberstand der Zeichenflaeche in CSS-Pixeln, damit Linien am Rand nicht halbiert werden
 const PAD: f32 = 2.0;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
-/// Linie (x0 y0 x1 y1), Unterkanten der Flaeche, Farbe, Groesse der Flaeche und halbe Linienbreite
+/// Muss zu Instance passen
 const LAYOUT: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Float32x4, 3 => Float32x3];
-const FLOATS: usize = 13;
+
+/// Ein Kurvenstueck, wie es der Shader bekommt, Masse in Geraetepixeln
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Instance {
+    /// x0 y0 x1 y1
+    ends: [f32; 4],
+    floors: [f32; 2],
+    /// Mit der Deckkraft multipliziert, wie es die Seite beim Mischen erwartet
+    color: [f32; 4],
+    canvas: [f32; 2],
+    /// Halbe Linienbreite, 0 fuellt stattdessen die Flaeche
+    radius: f32,
+}
 
 pub struct Gpu {
     instance: wgpu::Instance,
@@ -179,7 +196,7 @@ impl Gpu {
                 entry_point: Some("vertex"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: (FLOATS * 4) as u64,
+                    array_stride: size_of::<Instance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &LAYOUT,
                 })],
@@ -208,7 +225,7 @@ impl Gpu {
         })
     }
 
-    fn draw(&self, surface: &wgpu::Surface, size: (u32, u32), data: &[f32]) {
+    fn draw(&self, surface: &wgpu::Surface, size: (u32, u32), instances: &[Instance]) {
         surface.configure(
             &self.device,
             &wgpu::SurfaceConfiguration {
@@ -228,7 +245,7 @@ impl Gpu {
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => return,
         };
-        let bytes: &[u8] = bytemuck::cast_slice(data);
+        let bytes: &[u8] = bytemuck::cast_slice(instances);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             // Puffer der Groesse 0 sind nicht erlaubt
@@ -252,10 +269,10 @@ impl Gpu {
                 })],
                 ..Default::default()
             });
-            if !data.is_empty() {
+            if !instances.is_empty() {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..6, 0..(data.len() / FLOATS) as u32);
+                pass.draw(0..6, 0..instances.len() as u32);
             }
         }
         self.queue.submit([encoder.finish()]);
@@ -263,50 +280,34 @@ impl Gpu {
     }
 }
 
-/// Alle Stuecke in Zeichenreihenfolge, Masse in Geraetepixeln
+/// Alle Stuecke in Zeichenreihenfolge, je Kurve erst die Flaeche, dann die Linie
 fn instances(
     curves: &[Curve],
     Size { width, height }: Size,
     scale: f32,
     line_width: f32,
     color: impl Fn(Color) -> [f32; 3],
-) -> Vec<f32> {
+) -> Vec<Instance> {
     let pad = PAD * scale;
     let x = |v: f32| pad + v * (width - 2.0 * pad);
     let y = |v: f32| pad + v * (height - 2.0 * pad);
-    // Je Punkt hoechstens ein Stueck Linie und ein Stueck Flaeche
-    let points = |c: &Curve| c.runs.iter().map(Vec::len).sum::<usize>();
-    let pieces = |c: &Curve| points(c) * if c.fill > 0.0 { 2 } else { 1 };
-    let mut out = Vec::with_capacity(curves.iter().map(pieces).sum::<usize>() * FLOATS);
+    let points: usize = curves.iter().flat_map(|c| &c.runs).map(Vec::len).sum();
+    let mut out = Vec::with_capacity(2 * points);
     for curve in curves {
         let [r, g, b] = color(curve.color);
-        let mut push = |a: Point, z: Point, alpha: f32, radius: f32| {
-            out.extend([x(a.x), y(a.y), x(z.x), y(z.y), y(a.floor), y(z.floor)]);
-            // Mit der Deckkraft multipliziert, wie es die Seite beim Mischen erwartet
-            out.extend([
-                r * alpha,
-                g * alpha,
-                b * alpha,
-                alpha,
-                width,
-                height,
+        let mut push = |alpha: f32, radius: f32| {
+            out.extend(curve.pairs().map(|(a, z)| Instance {
+                ends: [x(a.x), y(a.y), x(z.x), y(z.y)],
+                floors: [y(a.floor), y(z.floor)],
+                color: [r * alpha, g * alpha, b * alpha, alpha],
+                canvas: [width, height],
                 radius,
-            ]);
+            }));
         };
         if curve.fill > 0.0 {
-            for pair in curve.runs.iter().flat_map(|r| r.windows(2)) {
-                push(pair[0], pair[1], curve.fill, 0.0);
-            }
+            push(curve.fill, 0.0);
         }
-        let radius = line_width * scale / 2.0;
-        for run in &curve.runs {
-            if let [single] = run.as_slice() {
-                push(*single, *single, 1.0, radius);
-            }
-            for pair in run.windows(2) {
-                push(pair[0], pair[1], 1.0, radius);
-            }
-        }
+        push(1.0, line_width * scale / 2.0);
     }
     out
 }
@@ -330,78 +331,93 @@ pub fn Plot(curves: StoredValue<Vec<Curve>>, line_width: f32) -> impl IntoView {
     }
 }
 
+/// Die Farben stehen in style.css. Aufgeloest gibt sie nur ein echtes Element her
+fn resolve(canvas: &web_sys::HtmlCanvasElement, color: Color) -> [f32; 3] {
+    let style = web_sys::HtmlElement::style(canvas);
+    let _ = style.set_property("color", &color.css());
+    let computed = window().get_computed_style(canvas).ok().flatten();
+    let text = computed.and_then(|c| c.get_property_value("color").ok());
+    parse_rgb(&text.unwrap_or_default())
+}
+
+/// Passt die Aufloesung an und zeichnet. Die Zeichenflaeche entsteht beim ersten Mal
+fn paint(
+    gpu: &Gpu,
+    canvas: &web_sys::HtmlCanvasElement,
+    surface: &mut Option<wgpu::Surface<'static>>,
+    curves: &[Curve],
+    line_width: f32,
+) {
+    let scale = window().device_pixel_ratio() as f32;
+    let pixels = |css: i32| (css as f32 * scale).round() as u32;
+    let (width, height) = (
+        pixels(canvas.client_width()),
+        pixels(canvas.client_height()),
+    );
+    if width == 0 || height == 0 {
+        return;
+    }
+    canvas.set_width(width);
+    canvas.set_height(height);
+    if surface.is_none() {
+        let target = wgpu::SurfaceTarget::Canvas(canvas.clone());
+        *surface = gpu.instance.create_surface(target).ok();
+    }
+    if let Some(surface) = surface {
+        let size = Size {
+            width: width as f32,
+            height: height as f32,
+        };
+        let color = |color| resolve(canvas, color);
+        let instances = instances(curves, size, scale, line_width, color);
+        gpu.draw(surface, (width, height), &instances);
+    }
+}
+
+/// Ruft `run` bei jeder Groessenaenderung auf, auch einmal zu Beginn noch vor dem ersten Bild
+fn on_resize(canvas: NodeRef<html::Canvas>, run: impl Fn() + 'static) {
+    let resized = Closure::<dyn FnMut()>::new(run);
+    let observer = web_sys::ResizeObserver::new(resized.as_ref().unchecked_ref()).ok();
+    // Der Closure muss so lange leben wie der Beobachter
+    let observer = StoredValue::new_local((observer, resized));
+    Effect::new(move || {
+        observer.with_value(|(observer, _)| {
+            if let (Some(observer), Some(canvas)) = (observer, canvas.get()) {
+                observer.observe(&canvas);
+            }
+        });
+    });
+    on_cleanup(move || {
+        observer.with_value(|(observer, _)| {
+            if let Some(observer) = observer {
+                observer.disconnect();
+            }
+        });
+    });
+}
+
 #[component]
 fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Vec<Curve>>, line_width: f32) -> impl IntoView {
     let dark = expect_context::<crate::Dark>().0;
     let canvas = NodeRef::<html::Canvas>::new();
-    let surface = StoredValue::new_local(None::<wgpu::Surface<'static>>);
-    let draw = move || {
-        let Some(canvas) = canvas.get_untracked() else {
-            return;
-        };
-        let scale = window().device_pixel_ratio() as f32;
-        let pixels = |css: i32| (css as f32 * scale).round() as u32;
-        let size = (
-            pixels(canvas.client_width()),
-            pixels(canvas.client_height()),
-        );
-        if size.0 == 0 || size.1 == 0 {
-            return;
-        }
-        canvas.set_width(size.0);
-        canvas.set_height(size.1);
-        // Die Farben stehen in style.css. Aufgeloest gibt sie nur ein echtes Element her
-        let style = web_sys::HtmlElement::style(&canvas);
-        let color = |color: Color| {
-            let _ = style.set_property("color", &color.css());
-            let computed = window().get_computed_style(&canvas).ok().flatten();
-            let text = computed.and_then(|c| c.get_property_value("color").ok());
-            parse_rgb(&text.unwrap_or_default())
-        };
-        let area = Size {
-            width: size.0 as f32,
-            height: size.1 as f32,
-        };
-        let data = curves.with_value(|c| instances(c, area, scale, line_width, color));
-        surface.update_value(|surface| {
-            if surface.is_none() {
-                let target = wgpu::SurfaceTarget::Canvas(canvas.clone());
-                *surface = gpu.instance.create_surface(target).ok();
-            }
-            if let Some(surface) = surface {
-                gpu.draw(surface, size, &data);
-            }
-        });
-    };
-    let draw = StoredValue::new_local(draw);
-    // Meldet sich auch einmal zu Beginn, noch vor dem ersten Bild
-    let resized = Closure::<dyn FnMut()>::new(move || {
-        draw.try_with_value(|draw| draw());
-    });
-    let observer = web_sys::ResizeObserver::new(resized.as_ref().unchecked_ref()).ok();
-    let observer = StoredValue::new_local((observer, resized));
-    Effect::new(move || {
-        if let Some(canvas) = canvas.get() {
-            observer.with_value(|(o, _)| {
-                if let Some(o) = o {
-                    o.observe(&canvas);
-                }
+    let surface = StoredValue::new_local(None);
+    let draw = StoredValue::new_local(move || {
+        if let Some(canvas) = canvas.get_untracked() {
+            surface.update_value(|surface| {
+                curves.with_value(|curves| paint(&gpu, &canvas, surface, curves, line_width));
             });
         }
     });
+    on_resize(canvas, move || {
+        draw.try_with_value(|draw| draw());
+    });
+    // Hell und Dunkel haben eigene Farben
     Effect::new(move |before: Option<bool>| {
         let dark = dark.get();
         if before.is_some_and(|b| b != dark) {
             draw.with_value(|draw| draw());
         }
         dark
-    });
-    on_cleanup(move || {
-        observer.with_value(|(o, _)| {
-            if let Some(o) = o {
-                o.disconnect();
-            }
-        });
     });
     view! { <canvas node_ref=canvas aria-hidden="true"></canvas> }
 }
