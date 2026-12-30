@@ -5,6 +5,7 @@ mod store;
 pub use error::EditError;
 pub use store::Store;
 
+use error::PanelError;
 use grafene_shared::{self as shared, Color, Data, Kind, Level, Size, Step, Unit};
 use serde::Deserialize;
 use std::{
@@ -188,7 +189,7 @@ impl Panel {
         steps.into_boxed_slice()
     }
 
-    fn prepare(&mut self, containers: &str) -> Result<(), &'static str> {
+    fn prepare(&mut self, containers: &str) -> Result<(), PanelError> {
         self.collect_queries()?;
         for q in &mut self.queries {
             if q.query.contains("$containers") {
@@ -199,15 +200,15 @@ impl Panel {
         self.check_limits()?;
         let Size { width, height } = self.size();
         if !(1..=24).contains(&width) || !(1..=40).contains(&height) {
-            return Err("w muss 1-24 sein und h 1-40");
+            return Err(PanelError::Size);
         }
         if matches!((self.min, self.max), (Some(min), Some(max)) if min >= max) {
-            return Err("min muss kleiner sein als max");
+            return Err(PanelError::Range);
         }
         Ok(())
     }
 
-    fn collect_queries(&mut self) -> Result<(), &'static str> {
+    fn collect_queries(&mut self) -> Result<(), PanelError> {
         match (self.query.take(), self.queries.is_empty()) {
             (Some(query), true) => self.queries.push(Query {
                 query,
@@ -216,37 +217,35 @@ impl Panel {
             }),
             (None, false) if self.legend.is_none() && self.color.is_none() => {}
             (None, false) => {
-                return Err("legend und color gehoeren bei queries in die einzelnen Eintraege");
+                return Err(PanelError::MisplacedQueryField);
             }
-            (Some(_), false) => return Err("entweder query oder queries angeben, nicht beides"),
-            (None, true) => return Err("query fehlt"),
+            (Some(_), false) => return Err(PanelError::AmbiguousQuery),
+            (None, true) => return Err(PanelError::MissingQuery),
         }
         Ok(())
     }
 
-    fn check_colors(&self) -> Result<(), &'static str> {
+    fn check_colors(&self) -> Result<(), PanelError> {
         let colored = !self.colors.is_empty() || self.queries.iter().any(|q| q.color.is_some());
         let allowed = !self.by_container && matches!(self.kind, Kind::Chart | Kind::Stat);
         if colored && !allowed {
-            return Err(
-                "color und colors gehen nur bei chart und stat, und nicht mit by_container",
-            );
+            return Err(PanelError::Colors);
         }
         Ok(())
     }
 
-    fn check_limits(&self) -> Result<(), &'static str> {
+    fn check_limits(&self) -> Result<(), PanelError> {
         let above = [self.warn, self.critical];
         let below = [self.warn_below, self.critical_below];
         // TOML allows nan and inf, JSON does not
         if above.iter().chain(&below).flatten().any(|v| !v.is_finite()) {
-            return Err("warn und critical muessen normale Zahlen sein");
+            return Err(PanelError::NonFiniteLimit);
         }
         if above.iter().any(Option::is_some) && below.iter().any(Option::is_some) {
-            return Err("warn/critical und warn_below/critical_below nicht mischen");
+            return Err(PanelError::MixedLimits);
         }
         if !self.steps().is_sorted_by(|a, b| a.from < b.from) {
-            return Err("critical muss strenger sein als warn");
+            return Err(PanelError::LimitOrder);
         }
         Ok(())
     }
