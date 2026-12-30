@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 grafene-shared.workspace = true
 serde.workspace = true
+serde_json = "1"
 bytemuck = { version = "1", features = ["derive"] }
 console_error_panic_hook = "0.1"
 futures-channel = "0.3"

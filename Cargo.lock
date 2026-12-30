@@ -971,6 +971,7 @@ dependencies = [
  "js-sys",
  "leptos",
  "serde",
+ "serde_json",
  "smallvec 1.16.7",
  "wasm-bindgen",
  "web-sys",

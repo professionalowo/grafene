@@ -45,10 +45,12 @@ async fn get<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, Failure> {
     let offline = |_| Failure::Other("Server nicht erreichbar".into());
     let response: Response = Request::get(url).send().await.map_err(offline)?;
     match response.status() {
-        200 => response
-            .json()
-            .await
-            .map_err(|e| Failure::Other(format!("Unerwartete Antwort: {e}").into())),
+        200 => {
+            // `json()` would first turn the text into a UTF-16 string
+            let body = response.binary().await.map_err(offline)?;
+            serde_json::from_slice(&body)
+                .map_err(|e| Failure::Other(format!("Unerwartete Antwort: {e}").into()))
+        }
         401 => Err(Failure::LoggedOut),
         code => Err(Failure::Other(
             format!("Server antwortet mit Fehler {code}").into(),
