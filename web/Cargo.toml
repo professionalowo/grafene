@@ -16,7 +16,7 @@ bytemuck = { version = "1", features = ["derive"] }
 console_error_panic_hook = "0.1"
 futures-channel = "0.3"
 gloo-net = { version = "0.8", default-features = false, features = ["http", "json"] }
-itertools = { version = "0.14", default-features = false, features = ["use_alloc"] }
+itertools.workspace = true
 js-sys = "0.3"
 leptos = { version = "0.8", features = ["csr"] }
 wasm-bindgen = "0.2"

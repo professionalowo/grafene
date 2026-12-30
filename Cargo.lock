@@ -931,6 +931,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "grafene-shared",
+ "itertools 0.14.0",
  "reqwest",
  "serde",
  "serde_json",

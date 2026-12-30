@@ -7,6 +7,7 @@ pub use store::Store;
 
 use error::{PanelError, ParseError};
 use grafene_shared::{self as shared, Color, Data, Kind, Level, Size, Step, Unit};
+use itertools::Itertools;
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -259,8 +260,7 @@ fn parse(text: &str) -> Result<Boards, ParseError> {
     if boards.containers.len() > 8 {
         return Err(ParseError::TooManyContainers);
     }
-    let names: Vec<_> = boards.containers.iter().map(Container::name).collect();
-    let containers = names.join("|");
+    let containers = boards.containers.iter().map(Container::name).join("|");
     let mut uids = HashSet::new();
     for board in &mut boards.list {
         let uid = &board.uid;

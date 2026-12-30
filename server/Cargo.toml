@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 grafene-shared.workspace = true
 serde.workspace = true
+itertools.workspace = true
 smallvec.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }

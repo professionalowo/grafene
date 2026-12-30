@@ -12,6 +12,7 @@ license = "MIT"
 [workspace.dependencies]
 grafene-shared = { path = "shared" }
 serde = { version = "1", features = ["derive", "rc"] }
+itertools = { version = "0.14", default-features = false, features = ["use_alloc"] }
 smallvec = "1"
 
 [workspace.lints.rust]
