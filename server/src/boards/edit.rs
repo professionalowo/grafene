@@ -1,6 +1,6 @@
 use super::{Boards, Container, EditError, Query, parse};
 use grafene_shared::{Color, ColorChoice, Kind, Recolor, Rename, Target};
-use toml_edit::{Document, DocumentMut, InlineTable, Item, Value};
+use toml_edit::{Document, DocumentMut, InlineTable, Item, TableLike, Value};
 
 fn parse_current(text: &str) -> Result<Boards, EditError> {
     parse(text).map_err(|e| EditError::Broken(e.to_string()))
@@ -35,17 +35,18 @@ fn format_inline(table: &mut Item) {
     }
 }
 
-fn remove_entry(table: &mut Item, key: &str) -> Option<()> {
-    table.as_table_like_mut()?.remove(key);
+fn remove_entry(table: &mut Item, key: &str) -> Result<(), EditError> {
+    let entries = table.as_table_like_mut().ok_or(EditError::Changed)?;
+    entries.remove(key);
     format_inline(table);
-    Some(())
+    Ok(())
 }
 
-fn set_color_entry(table: &mut Item, key: &str, color: ColorChoice) -> Option<()> {
+fn set_color_entry(table: &mut Item, key: &str, color: ColorChoice) -> Result<(), EditError> {
     let ColorChoice::Fixed(color) = color else {
         return remove_entry(table, key);
     };
-    let entries = table.as_table_like_mut()?;
+    let entries = table.as_table_like_mut().ok_or(EditError::Changed)?;
     match entries.get_mut(key).and_then(Item::as_value_mut) {
         Some(old) => set_value(old, color.name()),
         None => {
@@ -53,7 +54,7 @@ fn set_color_entry(table: &mut Item, key: &str, color: ColorChoice) -> Option<()
         }
     }
     format_inline(table);
-    Some(())
+    Ok(())
 }
 
 pub(super) fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, EditError> {
@@ -91,9 +92,8 @@ pub(super) fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<Strin
             row: change.row,
             index: change.index,
         };
-        find(&mut doc, board, target)
-            .and_then(|item| set_series_color(item, query, change))
-            .ok_or(EditError::Changed)?;
+        let item = find(&mut doc, board, target).ok_or(EditError::Changed)?;
+        set_series_color(item, query, change)?;
     } else {
         return Err(EditError::NotColorable);
     }
@@ -126,7 +126,7 @@ fn swap_containers(
     Ok(())
 }
 
-fn set_series_color(panel: &mut Item, query: &Query, change: &Recolor) -> Option<()> {
+fn set_series_color(panel: &mut Item, query: &Query, change: &Recolor) -> Result<(), EditError> {
     if query.legend.contains("{{") {
         // The query can return several series, so colors are stored by name
         if panel.get("colors").is_none() {
@@ -134,18 +134,23 @@ fn set_series_color(panel: &mut Item, query: &Query, change: &Recolor) -> Option
         }
         let colors = &mut panel["colors"];
         set_color_entry(colors, &change.series, change.color)?;
-        if colors.as_table_like()?.is_empty() {
+        if colors.as_table_like().is_some_and(TableLike::is_empty) {
             remove_entry(panel, "colors")?;
         }
-        return Some(());
+        return Ok(());
     }
     if panel.get("queries").is_none() {
         return set_color_entry(panel, "color", change.color);
     }
-    match panel.get_mut("queries")?.get_mut(change.query)? {
+    let query = panel
+        .get_mut("queries")
+        .and_then(|queries| queries.get_mut(change.query));
+    match query {
         // Entries in `[...]` are values, `[[...]]` creates tables
-        query @ (Item::Value(_) | Item::Table(_)) => set_color_entry(query, "color", change.color),
-        _ => None,
+        Some(query @ (Item::Value(_) | Item::Table(_))) => {
+            set_color_entry(query, "color", change.color)
+        }
+        _ => Err(EditError::Changed),
     }
 }
 
