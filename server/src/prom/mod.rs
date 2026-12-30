@@ -17,13 +17,18 @@ use series::{assign_colors, fix_colors, fold_containers};
 use std::{
     borrow::Cow,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tokio::time::{Instant, timeout_at};
+
+/// For a whole board, because its queries wait for each other when Prometheus hangs
+const BOARD_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy)]
 struct Scope<'a> {
     containers: &'a [Container],
     now: i64,
+    deadline: Instant,
     grid: Grid,
     /// Replaces `$rate` in queries
     rate: &'a str,
@@ -39,6 +44,7 @@ impl Prometheus {
         let scope = Scope {
             containers,
             now,
+            deadline: Instant::now() + BOARD_TIMEOUT,
             grid,
             rate: &rate_window(grid),
         };
@@ -61,7 +67,9 @@ impl Prometheus {
     }
 
     async fn panel(&self, def: &boards::Panel, scope: Scope<'_>) -> Panel {
-        let data = self.data(def, scope).await.unwrap_or_else(|error| {
+        let data = timeout_at(scope.deadline, self.data(def, scope)).await;
+        let data = data.unwrap_or(Err(PrometheusError::Timeout));
+        let data = data.unwrap_or_else(|error| {
             eprintln!("Panel \"{}\": {error}", def.title);
             Data {
                 error: Some(error.to_string()),
@@ -132,4 +140,31 @@ impl Prometheus {
 struct Answer {
     now: Vec<Reading>,
     series: Vec<Series>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn hanging_prometheus_ends_at_deadline() {
+        // Connections are accepted by the system, but never answered
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", silent.local_addr().unwrap());
+        let prometheus = Prometheus::new(&url).unwrap();
+        let boards = boards::Store::open(None).unwrap().get().boards;
+        let started = Instant::now();
+        let scope = Scope {
+            containers: &boards.containers,
+            now: 0,
+            deadline: started + Duration::from_millis(100),
+            grid: grid(0, 3600),
+            rate: "240s",
+        };
+        let rows = join_all(boards.list[0].rows.iter().map(|r| prometheus.row(r, scope))).await;
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let timeout = PrometheusError::Timeout.to_string();
+        let mut panels = rows.iter().flat_map(|row| &row.panels);
+        assert!(panels.all(|panel| panel.data.error.as_ref() == Some(&timeout)));
+    }
 }
