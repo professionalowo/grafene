@@ -1,31 +1,32 @@
 use crate::Unit;
+use std::fmt::Write;
 
 fn number(value: f64, decimals: usize, trim: bool) -> String {
-    let raw = format!("{:.*}", decimals, value.abs());
-    let (int, frac) = raw.split_once('.').unwrap_or((&raw, ""));
-    let frac = if trim {
-        frac.trim_end_matches('0')
-    } else {
-        frac
-    };
-    let mut out = String::new();
-    if value < 0.0 && raw.bytes().any(|b| b.is_ascii_digit() && b != b'0') {
-        out.push('-');
-    }
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            out.push('.');
+    let mut text = String::with_capacity(32);
+    let _ = write!(text, "{:.*}", decimals, value.abs());
+    let digits = match text.find('.') {
+        Some(point) => {
+            if trim {
+                text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
+            }
+            if point < text.len() {
+                text.replace_range(point..=point, ",");
+            }
+            point
         }
-        out.push(c);
+        None => text.len(),
+    };
+    let negative = value < 0.0 && text.bytes().any(|b| matches!(b, b'1'..=b'9'));
+    for place in (1..digits).rev().filter(|place| (digits - place) % 3 == 0) {
+        text.insert(place, '.');
     }
-    if !frac.is_empty() {
-        out.push(',');
-        out.push_str(frac);
+    if negative {
+        text.insert(0, '-');
     }
-    out
+    text
 }
 
-fn scaled(value: f64, base: f64, units: &[&'static str]) -> (f64, &'static str) {
+const fn scaled(value: f64, base: f64, units: &[&'static str]) -> (f64, &'static str) {
     let (mut v, mut i) = (value, 0);
     while v.abs() >= base && i + 1 < units.len() {
         v /= base;
@@ -54,7 +55,7 @@ pub fn format(value: f64, unit: Unit, decimals: Option<u8>) -> String {
             _ => (value / 86400.0, "Tage"),
         },
     };
-    let text = match decimals {
+    let mut text = match decimals {
         Some(_) if v.abs() >= 1000.0 => number(v, 0, false),
         Some(d) => number(v, d.into(), unit == Unit::Short),
         None => {
@@ -67,11 +68,11 @@ pub fn format(value: f64, unit: Unit, decimals: Option<u8>) -> String {
             number(v, d, true)
         }
     };
-    if suffix.is_empty() {
-        text
-    } else {
-        format!("{text}\u{a0}{suffix}")
+    if !suffix.is_empty() {
+        text.push('\u{a0}');
+        text.push_str(suffix);
     }
+    text
 }
 
 pub fn ticks(data: (f64, f64), min: Option<f64>, max: Option<f64>, unit: Unit) -> Box<[f64]> {
@@ -106,6 +107,10 @@ mod tests {
     fn numbers() {
         assert_eq!(format(123456.0, Unit::Short, Some(1)), "123.456");
         assert_eq!(format(1000.0, Unit::Short, None), "1.000");
+        assert_eq!(
+            format(1_234_567.0, Unit::Celsius, None),
+            "1.234.567\u{a0}°C"
+        );
         assert_eq!(format(0.0, Unit::Short, Some(1)), "0");
         assert_eq!(format(-0.0001, Unit::Short, Some(0)), "0");
         assert_eq!(format(-1234.5, Unit::Short, None), "-1.234");
