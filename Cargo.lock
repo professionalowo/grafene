@@ -926,6 +926,7 @@ name = "grafene"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "compact_str",
  "futures-util",
  "getrandom 0.4.4",
@@ -933,6 +934,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "smallvec 1.16.7",
  "subtle",
  "thiserror 2.0.27",

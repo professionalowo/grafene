@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#fff">
-<script src="/theme.js"></script>
+<script>try{const t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}</script>
 <link rel="stylesheet" href="/style.css">
 <link rel="preload" href="/grafene_web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
 <script type="module" src="/grafene_web.js"></script>

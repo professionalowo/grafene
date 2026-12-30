@@ -19,6 +19,9 @@ use tower_http::{
     set_header::SetResponseHeaderLayer,
 };
 
+/// The hash allows the inline script in `index.html`
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-e2lQhFMMb6KoBMfkNDH6kVgeuY4+M384y1SCuROV8ko='; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
 pub struct App {
     pub auth: auth::Auth,
     pub boards: boards::Store,
@@ -58,7 +61,7 @@ pub fn router(app: Arc<App>, web_dir: &std::path::Path) -> Router {
     api.merge(files)
         .layer(header(
             header::CONTENT_SECURITY_POLICY,
-            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            CONTENT_SECURITY_POLICY,
         ))
         .layer(header(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
         .layer(header(header::REFERRER_POLICY, "no-referrer"))
@@ -140,4 +143,22 @@ async fn recolor(
     Json(change): Json<Recolor>,
 ) -> Result<StatusCode, EditError> {
     save(move || app.boards.recolor(&uid, &change)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::{Engine, prelude::BASE64_STANDARD};
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn policy_allows_inline_script() {
+        let html = include_str!("../../web/static/index.html");
+        let (_, rest) = html.split_once("<script>").unwrap();
+        let (script, rest) = rest.split_once("</script>").unwrap();
+        assert!(!rest.contains("<script>"));
+        let hash = BASE64_STANDARD.encode(Sha256::digest(script));
+        let allowed = format!("script-src 'self' 'wasm-unsafe-eval' 'sha256-{hash}';");
+        assert!(CONTENT_SECURITY_POLICY.contains(&allowed), "{allowed}");
+    }
 }

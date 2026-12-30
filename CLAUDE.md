@@ -81,5 +81,6 @@ for light and dark. The variant order in `shared` is that slot number.
 **Starting.** The build appends `web/start.js` to the generated `grafene_web.js`, so the module imports itself and calls
 `init`. This saves a request.
 
-**CSP.** `api.rs` sends a strict policy without inline scripts, so scripts stay separate files in `web/static`.
-`theme.js` is deliberately not a module: it must run before the first paint.
+**CSP.** `api.rs` sends a strict policy. The only inline script is the one in `index.html` that sets the saved theme
+before the first paint. The policy allows it by its SHA-256 hash, so changing the script means changing the hash. A
+test in `api.rs` compares both and prints the expected value.
