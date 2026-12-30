@@ -1,5 +1,5 @@
 use crate::{
-    Failure, View, get,
+    Failure, View, flag, get,
     header::Header,
     panel::PanelView,
     settings::Setting,
@@ -191,7 +191,7 @@ pub fn Dashboards(
                 "dashboards.toml ist fehlerhaft, es gilt der letzte gültige Stand:" <pre>{e}</pre>
             </div>
         })}
-        <main class:stale=move || stale.get() aria-busy=move || loading.get().to_string()>
+        <main class:stale=move || stale.get() aria-busy=move || flag(loading.get())>
             <Rows page />
         </main>
     }

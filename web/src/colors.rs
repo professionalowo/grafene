@@ -1,4 +1,4 @@
-use crate::{chart::swatch, title::Page};
+use crate::{chart::swatch, flag, title::Page};
 use grafene_shared::{Color, Panel, Recolor};
 use leptos::{prelude::*, task::spawn_local};
 use std::{borrow::Cow, sync::Arc};
@@ -52,7 +52,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
                     let auto = (!by_container).then(|| {
                         let name = name.clone();
                         view! {
-                            <button class="auto" aria-pressed=(!fixed).to_string()
+                            <button class="auto" aria-pressed=flag(!fixed)
                                 on:click=move |_| pick(query, name.clone(), None)>"Auto"</button>
                         }
                     });
@@ -64,7 +64,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
                 let active = current == color && (fixed || by_container);
                 view! {
                     <button class="color" title=text aria-label=format!("{label}: {text}")
-                        aria-pressed=active.to_string()
+                        aria-pressed=flag(active)
                         style:background=color.css()
                         on:click=move |_| pick(query, name.clone(), Some(color))></button>
                 }
@@ -90,7 +90,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
         {move || (editable.get() && series.with(|s| !s.is_empty())).then(|| view! {
             <span on:keydown=move |e| if e.key() == "Escape" { open.set(false) }>
                 <button class="edit" title="Farben" aria-label="Farben ändern"
-                    aria-expanded=move || open.get().to_string()
+                    aria-expanded=move || flag(open.get())
                     on:click=move |_| { error.set(None); open.update(|o| *o = !*o) }>"◑"</button>
                 {move || open.get().then(menu)}
             </span>

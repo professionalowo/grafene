@@ -36,6 +36,11 @@ enum Failure {
     Other(Cow<'static, str>),
 }
 
+/// For ARIA attributes, which need the word instead of just being present
+const fn flag(on: bool) -> &'static str {
+    if on { "true" } else { "false" }
+}
+
 async fn get<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, Failure> {
     let offline = |_| Failure::Other("Server nicht erreichbar".into());
     let response: Response = Request::get(url).send().await.map_err(offline)?;

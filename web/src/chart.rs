@@ -1,5 +1,6 @@
 use crate::{
     axis::{Axis, clock, date, day, time_labels},
+    flag,
     plot::{Curve, Plot, Point, Position, hit},
 };
 use grafene_shared::{Color, Grid, Panel, Series, Size, format::format};
@@ -202,7 +203,7 @@ pub fn Chart(
                 move || shown.with(|s| s.is_empty() || s.contains(&name))
             };
             view! {
-                <button aria-pressed=move || active().to_string()
+                <button aria-pressed=move || flag(active())
                     title="Nur diese Kurve zeigen, mit Strg mehrere wählen"
                     on:click=move |e| {
                         // Touch has no modifier keys: the first tap selects, further taps add
