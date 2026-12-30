@@ -19,7 +19,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --locked -p grafene-web --profile wasm --target wasm32-unknown-unknown && \
     cp -r web/static /www && \
     wasm-bindgen --target web --no-typescript --out-name grafene_web --out-dir /www \
-        target/wasm32-unknown-unknown/wasm/grafene-web.wasm
+        target/wasm32-unknown-unknown/wasm/grafene-web.wasm && \
+    cat web/start.js >> /www/grafene_web.js
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target,id=grafene-web \
     cargo run --locked -q -p grafene-minify -- /www && \

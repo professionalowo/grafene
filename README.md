@@ -25,4 +25,5 @@ Einmalig `rustup target add wasm32-unknown-unknown` und `cargo install wasm-bind
     cargo build -p grafene-web --profile wasm --target wasm32-unknown-unknown
     mkdir -p dist && cp web/static/* dist/
     wasm-bindgen --target web --no-typescript --out-name grafene_web --out-dir dist target/wasm32-unknown-unknown/wasm/grafene-web.wasm
+    cat web/start.js >> dist/grafene_web.js
     cargo run

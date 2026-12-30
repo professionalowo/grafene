@@ -78,5 +78,8 @@ and the inputs in `plot.wgsl` must match.
 **Colors** are slots, not values: `Color` maps to `--c0` to `--c8` in `web/static/style.css`, which defines them
 for light and dark. The variant order in `shared` is that slot number.
 
+**Starting.** The build appends `web/start.js` to the generated `grafene_web.js`, so the module imports itself and calls
+`init`. This saves a request.
+
 **CSP.** `api.rs` sends a strict policy without inline scripts, so scripts stay separate files in `web/static`.
 `theme.js` is deliberately not a module: it must run before the first paint.

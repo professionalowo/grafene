@@ -1,0 +1,2 @@
+import init from "./grafene_web.js";
+init();
