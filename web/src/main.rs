@@ -15,6 +15,7 @@ use gloo_net::http::{Request, Response};
 use grafene_shared::BoardInfo;
 use leptos::{prelude::*, task::spawn_local};
 use login::LoginForm;
+use std::borrow::Cow;
 use theme::watch_theme;
 
 fn main() {
@@ -27,26 +28,26 @@ pub enum View {
     Loading,
     Login,
     Boards(Vec<BoardInfo>),
-    Failed(String),
+    Failed(Cow<'static, str>),
 }
 
 enum Failure {
     LoggedOut,
-    Other(String),
+    Other(Cow<'static, str>),
 }
 
 async fn get<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, Failure> {
-    let offline = |_| Failure::Other("Server nicht erreichbar".to_owned());
+    let offline = |_| Failure::Other("Server nicht erreichbar".into());
     let response: Response = Request::get(url).send().await.map_err(offline)?;
     match response.status() {
         200 => response
             .json()
             .await
-            .map_err(|e| Failure::Other(format!("Unerwartete Antwort: {e}"))),
+            .map_err(|e| Failure::Other(format!("Unerwartete Antwort: {e}").into())),
         401 => Err(Failure::LoggedOut),
-        code => Err(Failure::Other(format!(
-            "Server antwortet mit Fehler {code}"
-        ))),
+        code => Err(Failure::Other(
+            format!("Server antwortet mit Fehler {code}").into(),
+        )),
     }
 }
 

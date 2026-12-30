@@ -7,7 +7,7 @@ use crate::{
 use gloo_net::http::Request;
 use grafene_shared::Target;
 use leptos::{html, prelude::*, task::spawn_local};
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 #[component]
 pub fn Header(
@@ -15,13 +15,13 @@ pub fn Header(
     selected: RwSignal<Option<Arc<str>>>,
     range: Setting,
     interval: Setting,
-    error: RwSignal<Option<String>>,
+    error: RwSignal<Option<Cow<'static, str>>>,
 ) -> impl IntoView {
     let logout = move |_| {
         spawn_local(async move {
             match Request::post("/api/logout").send().await {
                 Ok(r) if r.ok() => page.view.set(View::Login),
-                _ => error.set(Some("Abmelden fehlgeschlagen".to_owned())),
+                _ => error.set(Some("Abmelden fehlgeschlagen".into())),
             }
         });
     };

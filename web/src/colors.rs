@@ -1,13 +1,13 @@
 use crate::{chart::swatch, title::Page};
 use grafene_shared::{Color, Panel, Recolor};
 use leptos::{prelude::*, task::spawn_local};
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 #[component]
 pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) -> impl IntoView {
     let editable = page.editable();
     let open = RwSignal::new(false);
-    let error = RwSignal::new(None::<String>);
+    let error = RwSignal::new(None::<Cow<'static, str>>);
     let pick = move |query: usize, series: Arc<str>, color: Option<Color>| {
         let uid = page.uid().get_untracked();
         let title = panel.with_untracked(|p| p.title.to_string());

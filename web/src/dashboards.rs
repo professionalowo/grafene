@@ -8,7 +8,7 @@ use crate::{
 use futures_channel::oneshot;
 use grafene_shared::{Board, BoardInfo, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
-use std::{sync::Arc, time::Duration};
+use std::{borrow::Cow, sync::Arc, time::Duration};
 
 fn hash() -> String {
     window()
@@ -98,7 +98,7 @@ pub fn Dashboards(
     let board = RwSignal::new(None::<Board>);
     let loading = RwSignal::new(true);
     let stale = RwSignal::new(false);
-    let error = RwSignal::new(None::<String>);
+    let error = RwSignal::new(None::<Cow<'static, str>>);
     // Counts requests, so a slow old response cannot overwrite a newer one
     let request = StoredValue::new(0u32);
 

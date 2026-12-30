@@ -2,7 +2,7 @@ use crate::{View, plot::Position};
 use gloo_net::http::Request;
 use grafene_shared::{Board, BoardInfo, Rename, Row, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 #[derive(Clone, Copy)]
 pub struct Page {
@@ -16,7 +16,11 @@ pub struct Page {
 
 impl Page {
     /// `refresh` also discards a running request with the old state
-    pub async fn save(self, url: &str, change: &impl serde::Serialize) -> Result<(), String> {
+    pub async fn save(
+        self,
+        url: &str,
+        change: &impl serde::Serialize,
+    ) -> Result<(), Cow<'static, str>> {
         let result = match Request::put(url).json(change) {
             Ok(request) => request.send().await,
             Err(e) => Err(e),
@@ -25,14 +29,14 @@ impl Page {
             Ok(r) if r.status() == 204 => Ok(()),
             Ok(r) if r.status() == 401 => {
                 self.view.set(View::Login);
-                Err("Bitte neu anmelden".to_owned())
+                Err("Bitte neu anmelden".into())
             }
             Ok(r) if matches!(r.status(), 403 | 409 | 422 | 500) => Err(r
                 .text()
                 .await
-                .unwrap_or_else(|_| "Nicht gespeichert".to_owned())),
-            Ok(r) => Err(format!("Server antwortet mit Fehler {}", r.status())),
-            Err(_) => Err("Server nicht erreichbar".to_owned()),
+                .map_or("Nicht gespeichert".into(), Cow::Owned)),
+            Ok(r) => Err(format!("Server antwortet mit Fehler {}", r.status()).into()),
+            Err(_) => Err("Server nicht erreichbar".into()),
         }
     }
 
@@ -120,7 +124,7 @@ pub fn Title(
     });
     // The name that editing started with
     let editing = RwSignal::new(None::<String>);
-    let error = RwSignal::new(None::<String>);
+    let error = RwSignal::new(None::<Cow<'static, str>>);
     let busy = RwSignal::new(false);
     let input = NodeRef::<html::Input>::new();
     Effect::new(move || {

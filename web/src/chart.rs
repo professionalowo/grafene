@@ -6,7 +6,7 @@ use grafene_shared::{Color, Grid, Panel, Series, Size, format::format};
 use itertools::Itertools;
 use leptos::{ev, prelude::*};
 use smallvec::{SmallVec, smallvec};
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 use wasm_bindgen::JsCast;
 
 /// In seconds
@@ -394,7 +394,7 @@ pub fn Table(panel: Arc<Panel>, grid: Grid) -> impl IntoView {
         let d = date(grid.start + i as i64 * grid.step);
         let cells = series.iter().map(|s| {
             let value = s.value(i);
-            view! { <td>{value.map_or("–".to_owned(), |v| format(v, panel.unit, None))}</td> }
+            view! { <td>{value.map_or(Cow::Borrowed("–"), |v| format(v, panel.unit, None).into())}</td> }
         });
         view! { <tr><td>{day(&d)} " " {clock(&d)}</td>{cells.collect_view()}</tr> }
     });
