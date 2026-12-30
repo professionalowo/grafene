@@ -37,7 +37,7 @@ impl Prometheus {
         path: &str,
         params: &[(&str, &str)],
         read: impl for<'de> DeserializeSeed<'de, Value = Option<T>> + Copy,
-    ) -> Result<Box<[T]>, PrometheusError> {
+    ) -> Result<Vec<T>, PrometheusError> {
         let mut pause = FIRST_PAUSE;
         for _ in 1..ATTEMPTS {
             match self.try_get(path, params, read).await {
@@ -55,7 +55,7 @@ impl Prometheus {
         path: &str,
         params: &[(&str, &str)],
         read: impl for<'de> DeserializeSeed<'de, Value = Option<T>> + Copy,
-    ) -> Result<Box<[T]>, PrometheusError> {
+    ) -> Result<Vec<T>, PrometheusError> {
         // Only fails if the semaphore is closed, which never happens
         let _slot = self.slots.acquire().await;
         let request = self
@@ -99,7 +99,7 @@ impl Prometheus {
         query: &str,
         legend: &str,
         now: i64,
-    ) -> Result<Box<[Reading]>, PrometheusError> {
+    ) -> Result<Vec<Reading>, PrometheusError> {
         let params = [("query", query), ("time", &now.to_string())];
         self.get("query", &params, ReadReading { legend }).await
     }
@@ -109,7 +109,7 @@ impl Prometheus {
         query: &str,
         legend: &str,
         grid: Grid,
-    ) -> Result<Box<[Series]>, PrometheusError> {
+    ) -> Result<Vec<Series>, PrometheusError> {
         let params = [
             ("query", query),
             ("start", &grid.start.to_string()),

@@ -109,14 +109,14 @@ impl Prometheus {
         };
         let instant = async {
             match def.kind {
-                Kind::Chart => Ok(Box::default()),
+                Kind::Chart => Ok(vec![]),
                 _ => self.instant(&text, &query.legend, now).await,
             }
         };
         let range = async {
             match def.kind {
                 Kind::Chart | Kind::Stat => self.range(&text, &query.legend, grid).await,
-                _ => Ok(Box::default()),
+                _ => Ok(vec![]),
             }
         };
         let (now, mut series) = try_join(instant, range).await?;
@@ -130,6 +130,6 @@ impl Prometheus {
 }
 
 struct Answer {
-    now: Box<[Reading]>,
-    series: Box<[Series]>,
+    now: Vec<Reading>,
+    series: Vec<Series>,
 }
