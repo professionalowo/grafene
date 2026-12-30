@@ -4,54 +4,37 @@ use serde::{
     Deserializer,
     de::{DeserializeSeed, SeqAccess, Visitor},
 };
-use serde_json::value::RawValue;
 use std::fmt;
 
-pub(super) fn points(
-    values: Option<&RawValue>,
-    grid: Grid,
-) -> serde_json::Result<Box<[Option<f32>]>> {
-    let mut points = vec![None; grid.len].into_boxed_slice();
-    if let Some(json) = values {
-        let fill = Fill {
-            grid,
-            points: &mut points,
-        };
-        fill.deserialize(&mut serde_json::Deserializer::from_str(json.get()))?;
-    }
-    Ok(points)
-}
+/// Reads a list of measurements and places them on the grid
+pub(super) struct Points(pub(super) Grid);
 
-/// A plain `Deserialize` cannot receive the grid, a `DeserializeSeed` can
-struct Fill<'a> {
-    grid: Grid,
-    points: &'a mut [Option<f32>],
-}
+impl<'de> DeserializeSeed<'de> for Points {
+    type Value = Box<[Option<f32>]>;
 
-impl<'de> DeserializeSeed<'de> for Fill<'_> {
-    type Value = ();
-
-    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
         deserializer.deserialize_seq(self)
     }
 }
 
-impl<'de> Visitor<'de> for Fill<'_> {
-    type Value = ();
+impl<'de> Visitor<'de> for Points {
+    type Value = Box<[Option<f32>]>;
 
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("a list of measurements")
     }
 
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let Self(grid) = self;
+        let mut points = vec![None; grid.len].into_boxed_slice();
         while let Some(Measurement { time, value }) = seq.next_element()? {
-            let index = (time as i64 - self.grid.start) / self.grid.step;
+            let index = (time as i64 - grid.start) / grid.step;
             let index = usize::try_from(index).ok();
-            if let Some(point) = index.and_then(|i| self.points.get_mut(i)) {
+            if let Some(point) = index.and_then(|i| points.get_mut(i)) {
                 *point = value.0.map(|v| v as f32);
             }
         }
-        Ok(())
+        Ok(points)
     }
 }
 
@@ -66,11 +49,11 @@ mod tests {
             step: 60,
             len: 3,
         };
-        let read = |json: &str| points(Some(serde_json::from_str(json).unwrap()), grid);
+        let read =
+            |json: &str| Points(grid).deserialize(&mut serde_json::Deserializer::from_str(json));
         let out = read(r#"[[60, "1"], [180, "3"], [240, "4"]]"#).unwrap();
         assert_eq!(*out, [Some(1.0), None, Some(3.0)]);
         assert!(read(r#"{"a": 1}"#).is_err());
         assert!(read(r#"[[60, "1"], [120]]"#).is_err());
-        assert_eq!(*points(None, grid).unwrap(), [None; 3]);
     }
 }

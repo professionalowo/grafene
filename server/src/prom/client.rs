@@ -1,9 +1,9 @@
 use super::{
+    answer::{ReadAnswer, ReadReading, ReadSeries},
     error::PrometheusError,
-    points::points,
-    response::{Response, Sample},
 };
 use grafene_shared::{Grid, Reading, Series};
+use serde::de::DeserializeSeed;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
@@ -36,17 +36,17 @@ impl Prometheus {
         &self,
         path: &str,
         params: &[(&str, &str)],
-        read: impl Fn(&[Sample]) -> serde_json::Result<T>,
-    ) -> Result<T, PrometheusError> {
+        read: impl for<'de> DeserializeSeed<'de, Value = Option<T>> + Copy,
+    ) -> Result<Box<[T]>, PrometheusError> {
         let mut pause = FIRST_PAUSE;
         for _ in 1..ATTEMPTS {
-            match self.try_get(path, params, &read).await {
+            match self.try_get(path, params, read).await {
                 Err(PrometheusError::Unreachable) => tokio::time::sleep(pause).await,
                 result => return result,
             }
             pause *= 2;
         }
-        self.try_get(path, params, &read).await
+        self.try_get(path, params, read).await
     }
 
     /// Holds a slot for one attempt only, not during the pauses in between
@@ -54,8 +54,8 @@ impl Prometheus {
         &self,
         path: &str,
         params: &[(&str, &str)],
-        read: impl Fn(&[Sample]) -> serde_json::Result<T>,
-    ) -> Result<T, PrometheusError> {
+        read: impl for<'de> DeserializeSeed<'de, Value = Option<T>> + Copy,
+    ) -> Result<Box<[T]>, PrometheusError> {
         // Only fails if the semaphore is closed, which never happens
         let _slot = self.slots.acquire().await;
         let request = self
@@ -71,25 +71,25 @@ impl Prometheus {
                 PrometheusError::Unreachable
             }
         };
-        let unexpected = |e: serde_json::Error| {
-            eprintln!("Prometheus: {e:?}");
-            PrometheusError::Unexpected
-        };
         let response = request.send().await.map_err(unreachable)?;
         let status = response.status();
         let body = response.bytes().await.map_err(unreachable)?;
-        let response: Response = serde_json::from_slice(&body).map_err(|e| {
+        let mut json = serde_json::Deserializer::from_slice(&body);
+        let answer = ReadAnswer(read).deserialize(&mut json);
+        let answer = answer.and_then(|answer| json.end().map(|()| answer));
+        let answer = answer.map_err(|e| {
             // While starting, Prometheus sends 503 with plain text. Query errors can also be 503,
             // but with JSON, so the status only counts if the body cannot be read
             if status.is_server_error() {
                 eprintln!("Prometheus: {status}");
                 PrometheusError::Unreachable
             } else {
-                unexpected(e)
+                eprintln!("Prometheus: {e:?}");
+                PrometheusError::Unexpected
             }
         })?;
-        match (response.data, response.error) {
-            (Some(data), None) => read(&data.result).map_err(unexpected),
+        match (answer.result, answer.error) {
+            (Some(result), None) => Ok(result),
             (_, error) => Err(error.map_or(PrometheusError::Empty, PrometheusError::Query)),
         }
     }
@@ -101,16 +101,7 @@ impl Prometheus {
         now: i64,
     ) -> Result<Box<[Reading]>, PrometheusError> {
         let params = [("query", query), ("time", &now.to_string())];
-        let reading = |sample: &Sample| {
-            Some(Reading {
-                value: sample.value.as_ref()?.value.0?,
-                name: sample.metric.fill(legend),
-            })
-        };
-        self.get("query", &params, |samples| {
-            Ok(samples.iter().filter_map(reading).collect())
-        })
-        .await
+        self.get("query", &params, ReadReading { legend }).await
     }
 
     pub(super) async fn range(
@@ -125,17 +116,8 @@ impl Prometheus {
             ("end", &grid.end().to_string()),
             ("step", &grid.step.to_string()),
         ];
-        let series = |sample: &Sample| {
-            Ok(Series {
-                name: sample.metric.fill(legend),
-                points: points(sample.values, grid)?,
-                ..Series::default()
-            })
-        };
-        self.get("query_range", &params, |samples| {
-            samples.iter().map(series).collect()
-        })
-        .await
+        self.get("query_range", &params, ReadSeries { legend, grid })
+            .await
     }
 }
 
@@ -172,8 +154,13 @@ mod tests {
             http: http.build().unwrap(),
             ..Prometheus::new(&url).unwrap()
         };
-        let result = prometheus.get("query", &[], |s| Ok(s.len())).await;
-        (result, count.load(Ordering::SeqCst))
+        let result = prometheus
+            .get("query", &[], ReadReading { legend: "" })
+            .await;
+        (
+            result.map(|readings| readings.len()),
+            count.load(Ordering::SeqCst),
+        )
     }
 
     fn answer(status: &str, body: &str) -> String {

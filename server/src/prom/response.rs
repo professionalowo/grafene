@@ -3,33 +3,8 @@ use serde::{
     Deserialize, Deserializer,
     de::{MapAccess, Visitor},
 };
-use serde_json::value::RawValue;
 use smallvec::SmallVec;
 use std::{borrow::Cow, fmt, marker::PhantomData, sync::Arc};
-
-#[derive(Deserialize)]
-pub(super) struct Response<'a> {
-    #[serde(borrow)]
-    pub(super) data: Option<ResultData<'a>>,
-    pub(super) error: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub(super) struct ResultData<'a> {
-    #[serde(borrow)]
-    pub(super) result: Box<[Sample<'a>]>,
-}
-
-#[derive(Deserialize)]
-pub(super) struct Sample<'a> {
-    #[serde(borrow)]
-    pub(super) metric: Labels<'a>,
-    /// From `/query`
-    pub(super) value: Option<Measurement>,
-    /// From `/query_range`, a list of `Measurement` that `points` reads
-    #[serde(borrow)]
-    pub(super) values: Option<&'a RawValue>,
-}
 
 /// Arrives as an array with two entries, serde fills the fields in order
 #[derive(Deserialize)]
@@ -59,7 +34,7 @@ impl<'de> Deserialize<'de> for Value {
 }
 
 #[derive(Deserialize)]
-struct Text<'a>(#[serde(borrow)] Cow<'a, str>);
+pub(super) struct Text<'a>(#[serde(borrow)] pub(super) Cow<'a, str>);
 
 struct Label<'a> {
     name: Text<'a>,

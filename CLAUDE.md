@@ -44,8 +44,8 @@ and axis formatting. Changing a type there changes the JSON API for both sides a
 **Request flow.** The browser requests `/api/board/{uid}?range=`, or `/api/board` for the first one. The server looks up the definition in
 `boards::Store`, `prom` runs all PromQL queries of that board concurrently (a semaphore limits the total) and
 returns one `Board` with all values. The browser never sends PromQL. Every series of a board shares one `Grid`
-(start, step, length), so `Series.points` is a plain array with `None` for gaps. `prom/points.rs` places samples
-on that grid while deserializing.
+(start, step, length), so `Series.points` is a plain array with `None` for gaps. `prom/answer.rs` reads an answer in one
+pass, and `prom/points.rs` places the samples on that grid while deserializing.
 
 **Loading.** `/api/boards` also carries the layout of every board without data. The browser shows it with skeletons
 until the values arrive. A refresh keeps the old values instead.
