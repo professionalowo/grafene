@@ -1,4 +1,5 @@
 use super::{
+    error::PrometheusError,
     points::Points,
     response::{Labels, Measurement, Text},
 };
@@ -8,11 +9,6 @@ use serde::{
     de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor},
 };
 use std::fmt;
-
-pub(super) struct Answer<T> {
-    pub(super) result: Option<Vec<T>>,
-    pub(super) error: Option<String>,
-}
 
 /// Reads an answer of Prometheus in one pass, `S` turns each entry of `data.result` into a `T`
 pub(super) struct ReadAnswer<S>(pub(super) S);
@@ -35,21 +31,21 @@ pub(super) struct ReadSeries<'a> {
 impl<'de, T, S: DeserializeSeed<'de, Value = Option<T>> + Copy> DeserializeSeed<'de>
     for ReadAnswer<S>
 {
-    type Value = Answer<T>;
+    type Value = Result<Vec<T>, PrometheusError>;
 
-    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Answer<T>, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
         deserializer.deserialize_map(self)
     }
 }
 
 impl<'de, T, S: DeserializeSeed<'de, Value = Option<T>> + Copy> Visitor<'de> for ReadAnswer<S> {
-    type Value = Answer<T>;
+    type Value = Result<Vec<T>, PrometheusError>;
 
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("an answer of Prometheus")
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Answer<T>, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let (mut result, mut error) = (None, None);
         while let Some(Text(key)) = map.next_key()? {
             match &*key {
@@ -58,7 +54,11 @@ impl<'de, T, S: DeserializeSeed<'de, Value = Option<T>> + Copy> Visitor<'de> for
                 _ => _ = map.next_value::<IgnoredAny>()?,
             }
         }
-        Ok(Answer { result, error })
+        Ok(match (result, error) {
+            (Some(result), None) => Ok(result),
+            (_, Some(error)) => Err(PrometheusError::Query(error)),
+            (None, None) => Err(PrometheusError::Empty),
+        })
     }
 }
 
@@ -178,7 +178,10 @@ mod tests {
         len: 2,
     };
 
-    fn read<'de, S, T>(seed: S, json: &'de str) -> serde_json::Result<Answer<T>>
+    fn read<'de, S, T>(
+        seed: S,
+        json: &'de str,
+    ) -> serde_json::Result<Result<Vec<T>, PrometheusError>>
     where
         S: DeserializeSeed<'de, Value = Option<T>> + Copy,
     {
@@ -196,7 +199,7 @@ mod tests {
             {"values": [[120, "2"]], "histograms": [[60, {}]], "metric": {"name": "b"}},
             {"metric": {"name": "c"}}
         ]}, "warnings": ["w"]}"#;
-        let result = read(seed, json).unwrap().result.unwrap();
+        let result = read(seed, json).unwrap().unwrap();
         let series: Vec<_> = result.iter().map(|s| (&*s.name, &*s.points)).collect();
         assert_eq!(
             series,
@@ -218,10 +221,17 @@ mod tests {
             {"metric": {"name": "b"}, "value": [60, "NaN"]},
             {"metric": {"name": "c"}}
         ]}}"#;
-        let result = read(seed, json).unwrap().result.unwrap();
+        let result = read(seed, json).unwrap().unwrap();
         assert_eq!(result.len(), 1);
         assert_eq!((&*result[0].name, result[0].value), ("a", 1.5));
-        let failed = read(seed, r#"{"status": "error", "error": "bad"}"#).unwrap();
-        assert!(failed.result.is_none() && failed.error.as_deref() == Some("bad"));
+        for json in [
+            r#"{"status": "error", "error": "bad"}"#,
+            r#"{"data": {"result": []}, "error": "bad"}"#,
+        ] {
+            let failed = read(seed, json).unwrap();
+            assert!(matches!(failed, Err(PrometheusError::Query(e)) if e == "bad"));
+        }
+        let empty = read(seed, r#"{"status": "success"}"#).unwrap();
+        assert!(matches!(empty, Err(PrometheusError::Empty)));
     }
 }

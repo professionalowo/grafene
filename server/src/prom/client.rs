@@ -77,7 +77,7 @@ impl Prometheus {
         let mut json = serde_json::Deserializer::from_slice(&body);
         let answer = ReadAnswer(read).deserialize(&mut json);
         let answer = answer.and_then(|answer| json.end().map(|()| answer));
-        let answer = answer.map_err(|e| {
+        answer.map_err(|e| {
             // While starting, Prometheus sends 503 with plain text. Query errors can also be 503,
             // but with JSON, so the status only counts if the body cannot be read
             if status.is_server_error() {
@@ -87,11 +87,7 @@ impl Prometheus {
                 eprintln!("Prometheus: {e:?}");
                 PrometheusError::Unexpected
             }
-        })?;
-        match (answer.result, answer.error) {
-            (Some(result), None) => Ok(result),
-            (_, error) => Err(error.map_or(PrometheusError::Empty, PrometheusError::Query)),
-        }
+        })?
     }
 
     pub(super) async fn instant(
