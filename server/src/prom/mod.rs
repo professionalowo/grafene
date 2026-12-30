@@ -14,6 +14,7 @@ use grafene_shared::{Board, Data, Grid, Kind, Panel, Reading, Row, Series};
 use grid::{grid, rate_window};
 use series::{assign_colors, fix_colors, fold_containers};
 use std::{
+    borrow::Cow,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -23,6 +24,8 @@ struct Scope<'a> {
     containers: &'a [Container],
     now: i64,
     grid: Grid,
+    /// Replaces `$rate` in queries
+    rate: &'a str,
 }
 
 impl Prometheus {
@@ -31,10 +34,12 @@ impl Prometheus {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as i64;
+        let grid = grid(now, range);
         let scope = Scope {
             containers,
             now,
-            grid: grid(now, range),
+            grid,
+            rate: &rate_window(grid),
         };
         let rows = join_all(def.rows.iter().map(|row| self.row(row, scope))).await;
         Board {
@@ -91,10 +96,16 @@ impl Prometheus {
         &self,
         def: &boards::Panel,
         index: usize,
-        Scope { now, grid, .. }: Scope<'_>,
+        Scope {
+            now, grid, rate, ..
+        }: Scope<'_>,
     ) -> Result<Answer, PrometheusError> {
         let query = &def.queries[index];
-        let text = query.query.replace("$rate", &rate_window(grid));
+        let text = if query.query.contains("$rate") {
+            Cow::Owned(query.query.replace("$rate", rate))
+        } else {
+            Cow::Borrowed(&*query.query)
+        };
         let instant = async {
             match def.kind {
                 Kind::Chart => Ok(Box::default()),
