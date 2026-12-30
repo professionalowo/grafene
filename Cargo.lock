@@ -933,6 +933,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "smallvec 1.16.7",
  "subtle",
  "thiserror 2.0.27",
  "tokio",

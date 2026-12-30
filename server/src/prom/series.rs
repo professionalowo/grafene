@@ -1,5 +1,6 @@
 use crate::boards::{self, Container};
 use grafene_shared::{Color, Series};
+use smallvec::SmallVec;
 
 pub(super) fn fix_colors(series: &mut [Series], def: &boards::Panel, query: &boards::Query) {
     // Several series in the same color would be indistinguishable
@@ -13,7 +14,7 @@ pub(super) fn fix_colors(series: &mut [Series], def: &boards::Panel, query: &boa
 }
 
 pub(super) fn assign_colors(series: &mut [Series]) {
-    let taken: Vec<_> = series.iter().filter(|s| s.fixed).map(|s| s.color).collect();
+    let taken: SmallVec<[Color; 16]> = series.iter().filter(|s| s.fixed).map(|s| s.color).collect();
     let mut free = Color::auto().filter(|color| !taken.contains(color));
     for s in series.iter_mut().filter(|s| !s.fixed) {
         s.color = free.next().unwrap_or_default();

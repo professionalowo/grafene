@@ -12,6 +12,7 @@ license = "MIT"
 [workspace.dependencies]
 grafene-shared = { path = "shared" }
 serde = { version = "1", features = ["derive", "rc"] }
+smallvec = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

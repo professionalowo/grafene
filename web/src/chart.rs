@@ -5,7 +5,7 @@ use crate::{
 use grafene_shared::{Color, Grid, Panel, Series, Size, format::format};
 use itertools::Itertools;
 use leptos::{ev, prelude::*};
-use smallvec::smallvec;
+use smallvec::{SmallVec, smallvec};
 use std::sync::Arc;
 use wasm_bindgen::JsCast;
 
@@ -101,20 +101,22 @@ fn toggle(
     shown
 }
 
+/// All containers and "Übrige"
+const USUAL_SERIES: usize = 9;
+
 struct Entry<'a> {
     value: f64,
     series: &'a Series,
 }
 
-fn entries<'a>(series: &[&'a Series], i: usize) -> Vec<Entry<'a>> {
+fn entries<'a>(series: &[&'a Series], i: usize) -> SmallVec<[Entry<'a>; USUAL_SERIES]> {
     let entry = |series: &&'a Series| {
         let value = series.value(i)?;
         Some(Entry { value, series })
     };
-    let entries = series.iter().filter_map(entry);
+    let mut entries: SmallVec<[Entry; USUAL_SERIES]> = series.iter().filter_map(entry).collect();
+    entries.sort_by(|a, b| b.value.total_cmp(&a.value));
     entries
-        .sorted_by(|a, b| b.value.total_cmp(&a.value))
-        .collect()
 }
 
 struct Pointer {
@@ -158,7 +160,7 @@ impl Shown {
         Self { panel, places }
     }
 
-    fn series(&self) -> Box<[&Series]> {
+    fn series(&self) -> SmallVec<[&Series; USUAL_SERIES]> {
         let series = |place: &usize| &self.panel.data.series[*place];
         self.places.iter().map(series).collect()
     }
@@ -247,6 +249,7 @@ fn Lines(
     curves.reverse();
     let curves = StoredValue::new(curves);
     let names: Vec<_> = series.iter().rev().map(|s| s.name.clone()).collect();
+    drop(series);
     let near = RwSignal::new(None::<Arc<str>>);
     let find = move |e: &web_sys::MouseEvent| {
         choose?;
