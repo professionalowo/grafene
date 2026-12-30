@@ -8,8 +8,16 @@ pub enum EditError {
     /// The entry no longer matches what the browser showed
     #[error("Der Eintrag wurde inzwischen geändert, bitte die Seite neu laden")]
     Changed,
-    #[error("{0}")]
-    Invalid(String),
+    #[error("Der Name muss 1 bis 100 Zeichen lang sein")]
+    InvalidTitle,
+    #[error("Farben gibt es nur bei Verläufen")]
+    NotColorable,
+    #[error("Nur Container aus der Liste containers haben eine eigene Farbe")]
+    UnlistedContainer,
+    #[error("Diese Farbe ist erst frei, wenn mehr Container in der Liste stehen")]
+    ColorUnavailable,
+    #[error("Die Änderung wäre ungültig: {0}")]
+    InvalidResult(#[source] ParseError),
     /// The file was already invalid before the edit
     #[error("dashboards.toml ist fehlerhaft: {0}")]
     Broken(String),
@@ -18,7 +26,7 @@ pub enum EditError {
 }
 
 #[derive(Debug, Error)]
-pub(super) enum ParseError {
+pub enum ParseError {
     #[error(transparent)]
     Toml(#[from] toml::de::Error),
     #[error("kein Dashboard angelegt")]
@@ -38,7 +46,7 @@ pub(super) enum ParseError {
 }
 
 #[derive(Debug, Error)]
-pub(super) enum PanelError {
+pub enum PanelError {
     #[error("query fehlt")]
     MissingQuery,
     #[error("entweder query oder queries angeben, nicht beides")]

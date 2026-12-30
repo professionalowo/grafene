@@ -49,9 +49,7 @@ fn set_entry(table: &mut Item, key: &str, value: Option<&str>) -> Option<()> {
 pub(super) fn set_title(text: &str, uid: &str, change: &Rename) -> Result<String, EditError> {
     let title = change.new.trim();
     if title.is_empty() || title.chars().count() > 100 || title.chars().any(char::is_control) {
-        return Err(EditError::Invalid(
-            "Der Name muss 1 bis 100 Zeichen lang sein".into(),
-        ));
+        return Err(EditError::InvalidTitle);
     }
     let board = parse_current(text)?
         .position(uid)
@@ -87,12 +85,10 @@ pub(super) fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<Strin
             .and_then(|item| set_series_color(item, query, change))
             .ok_or(EditError::Changed)?;
     } else {
-        return Err(EditError::Invalid(
-            "Farben gibt es nur bei Verläufen".into(),
-        ));
+        return Err(EditError::NotColorable);
     }
     let new = doc.to_string();
-    parse(&new).map_err(|e| EditError::Invalid(format!("Die Änderung wäre ungültig: {e}")))?;
+    parse(&new).map_err(EditError::InvalidResult)?;
     Ok(new)
 }
 
@@ -105,19 +101,11 @@ fn swap_containers(
     let from = containers
         .iter()
         .position(|c| *c.name() == *change.series)
-        .ok_or_else(|| {
-            EditError::Invalid(
-                "Nur Container aus der Liste containers haben eine eigene Farbe".into(),
-            )
-        })?;
+        .ok_or(EditError::UnlistedContainer)?;
     let to = Color::auto()
         .position(|color| Some(color) == change.color)
         .filter(|to| *to < containers.len())
-        .ok_or_else(|| {
-            EditError::Invalid(
-                "Diese Farbe ist erst frei, wenn mehr Container in der Liste stehen".into(),
-            )
-        })?;
+        .ok_or(EditError::ColorUnavailable)?;
     let items = doc["containers"].as_array_mut().ok_or(EditError::Changed)?;
     for (place, container) in [(from, &containers[to]), (to, &containers[from])] {
         set_value(
@@ -190,7 +178,7 @@ mod tests {
 
         for bad in ["  ", "a\nb", &"x".repeat(101)] {
             let result = set_title(text, "x", &change("P", bad));
-            assert!(matches!(result, Err(EditError::Invalid(_))), "{bad}");
+            assert!(matches!(result, Err(EditError::InvalidTitle)), "{bad}");
         }
         let broken = set_title("broken", "x", &change("P", "New"));
         assert!(matches!(broken, Err(EditError::Broken(_))));
@@ -305,12 +293,15 @@ by_container = true
         );
         assert_eq!(back.unwrap(), text);
 
-        use EditError::{Changed, Invalid};
+        use EditError::{Changed, ColorUnavailable, UnlistedContainer};
         assert!(matches!(
             set(text, 3, 0, "a", Some(Color::Red)),
-            Err(Invalid(_))
+            Err(ColorUnavailable)
         ));
-        assert!(matches!(set(text, 3, 0, "Übrige", green), Err(Invalid(_))));
+        assert!(matches!(
+            set(text, 3, 0, "Übrige", green),
+            Err(UnlistedContainer)
+        ));
         assert!(matches!(set(text, 0, 7, "one", green), Err(Changed)));
     }
 }

@@ -112,7 +112,11 @@ impl IntoResponse for EditError {
         let status = match self {
             Self::ReadOnly => StatusCode::FORBIDDEN,
             Self::Changed | Self::Broken(_) => StatusCode::CONFLICT,
-            Self::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::InvalidTitle
+            | Self::NotColorable
+            | Self::UnlistedContainer
+            | Self::ColorUnavailable
+            | Self::InvalidResult(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         (status, self.to_string()).into_response()
