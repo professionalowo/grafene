@@ -52,7 +52,7 @@ pub fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
             }
             let color = curve.color.css();
             view! {
-                <path d=area fill=color.clone() fill-opacity=curve.fill.to_string() />
+                <path d=area fill=color fill-opacity=curve.fill.to_string() />
                 <path d=stroke fill="none" stroke=color stroke-width=line_width.to_string() />
             }
         })

@@ -183,7 +183,7 @@ fn parse_rgb(text: &str) -> [f32; 3] {
 /// style.css defines the colors, only a real element can resolve them
 fn resolve(canvas: &web_sys::HtmlCanvasElement, color: Color) -> [f32; 3] {
     let style = web_sys::HtmlElement::style(canvas);
-    let _ = style.set_property("color", &color.css());
+    let _ = style.set_property("color", color.css());
     let computed = window().get_computed_style(canvas).ok().flatten();
     let text = computed.and_then(|c| c.get_property_value("color").ok());
     parse_rgb(&text.unwrap_or_default())

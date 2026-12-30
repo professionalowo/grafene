@@ -63,7 +63,7 @@ fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64)
 }
 
 pub fn swatch(color: Color, area: bool) -> impl IntoView {
-    view! { <i class=if area { "swatch area" } else { "swatch" } style=format!("background: {}", color.css())></i> }
+    view! { <i class=if area { "swatch area" } else { "swatch" } style:background=color.css()></i> }
 }
 
 /// Clicks and context menus are pointer events in browsers as well

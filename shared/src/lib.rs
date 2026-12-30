@@ -95,8 +95,18 @@ impl Color {
         colors.filter(|color| *color != Self::Gray)
     }
 
-    pub fn css(self) -> String {
-        format!("var(--c{})", self as u8)
+    pub const fn css(self) -> &'static str {
+        match self {
+            Self::Gray => "var(--c0)",
+            Self::Blue => "var(--c1)",
+            Self::Orange => "var(--c2)",
+            Self::Teal => "var(--c3)",
+            Self::Yellow => "var(--c4)",
+            Self::Pink => "var(--c5)",
+            Self::Green => "var(--c6)",
+            Self::Violet => "var(--c7)",
+            Self::Red => "var(--c8)",
+        }
     }
 
     pub const fn name(self) -> &'static str {

@@ -65,7 +65,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
                 view! {
                     <button class="color" title=text aria-label=format!("{label}: {text}")
                         aria-pressed=active.to_string()
-                        style=format!("background: {}", color.css())
+                        style:background=color.css()
                         on:click=move |_| pick(query, name.clone(), Some(color))></button>
                 }
             }).collect_view();
