@@ -1,5 +1,5 @@
 use crate::{chart::swatch, flag, title::Page};
-use grafene_shared::{Color, Panel, Recolor};
+use grafene_shared::{Color, ColorChoice, Panel, Recolor};
 use leptos::{prelude::*, task::spawn_local};
 use std::{borrow::Cow, sync::Arc};
 
@@ -8,7 +8,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
     let editable = page.editable();
     let open = RwSignal::new(false);
     let error = RwSignal::new(None::<Cow<'static, str>>);
-    let pick = move |query: usize, series: Arc<str>, color: Option<Color>| {
+    let pick = move |query: usize, series: Arc<str>, color: ColorChoice| {
         let uid = page.uid().get_untracked();
         let title = panel.with_untracked(|p| p.title.to_string());
         spawn_local(async move {
@@ -53,7 +53,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
                         let name = name.clone();
                         view! {
                             <button class="auto" aria-pressed=flag(!fixed)
-                                on:click=move |_| pick(query, name.clone(), None)>"Auto"</button>
+                                on:click=move |_| pick(query, name.clone(), ColorChoice::Auto)>"Auto"</button>
                         }
                     });
                     let colors = Color::ALL
@@ -66,7 +66,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
                     <button class="color" title=text aria-label=format!("{label}: {text}")
                         aria-pressed=flag(active)
                         style:background=color.css()
-                        on:click=move |_| pick(query, name.clone(), Some(color))></button>
+                        on:click=move |_| pick(query, name.clone(), ColorChoice::Fixed(color))></button>
                 }
             }).collect_view();
                     view! {

@@ -1,5 +1,5 @@
 use super::{Boards, Container, EditError, Query, parse};
-use grafene_shared::{Color, Kind, Recolor, Rename, Target};
+use grafene_shared::{Color, ColorChoice, Kind, Recolor, Rename, Target};
 use toml_edit::{Document, DocumentMut, InlineTable, Item, Value};
 
 fn parse_current(text: &str) -> Result<Boards, EditError> {
@@ -29,20 +29,30 @@ fn set_value(value: &mut Value, new: &str) {
     *value.decor_mut() = decor;
 }
 
-fn set_entry(table: &mut Item, key: &str, value: Option<&str>) -> Option<()> {
-    let entries = table.as_table_like_mut()?;
-    match (value, entries.get_mut(key).and_then(Item::as_value_mut)) {
-        (Some(new), Some(old)) => set_value(old, new),
-        (Some(new), None) => {
-            entries.insert(key, toml_edit::value(new));
-        }
-        (None, _) => {
-            entries.remove(key);
-        }
-    }
+fn format_inline(table: &mut Item) {
     if let Some(inline) = table.as_inline_table_mut() {
         inline.fmt();
     }
+}
+
+fn remove_entry(table: &mut Item, key: &str) -> Option<()> {
+    table.as_table_like_mut()?.remove(key);
+    format_inline(table);
+    Some(())
+}
+
+fn set_color_entry(table: &mut Item, key: &str, color: ColorChoice) -> Option<()> {
+    let ColorChoice::Fixed(color) = color else {
+        return remove_entry(table, key);
+    };
+    let entries = table.as_table_like_mut()?;
+    match entries.get_mut(key).and_then(Item::as_value_mut) {
+        Some(old) => set_value(old, color.name()),
+        None => {
+            entries.insert(key, toml_edit::value(color.name()));
+        }
+    }
+    format_inline(table);
     Some(())
 }
 
@@ -103,7 +113,7 @@ fn swap_containers(
         .position(|c| *c.name() == *change.series)
         .ok_or(EditError::UnlistedContainer)?;
     let to = Color::auto()
-        .position(|color| Some(color) == change.color)
+        .position(|color| change.color == ColorChoice::Fixed(color))
         .filter(|to| *to < containers.len())
         .ok_or(EditError::ColorUnavailable)?;
     let items = doc["containers"].as_array_mut().ok_or(EditError::Changed)?;
@@ -117,25 +127,24 @@ fn swap_containers(
 }
 
 fn set_series_color(panel: &mut Item, query: &Query, change: &Recolor) -> Option<()> {
-    let color = change.color.map(Color::name);
     if query.legend.contains("{{") {
         // The query can return several series, so colors are stored by name
         if panel.get("colors").is_none() {
             panel["colors"] = toml_edit::value(InlineTable::new());
         }
         let colors = &mut panel["colors"];
-        set_entry(colors, &change.series, color)?;
+        set_color_entry(colors, &change.series, change.color)?;
         if colors.as_table_like()?.is_empty() {
-            set_entry(panel, "colors", None)?;
+            remove_entry(panel, "colors")?;
         }
         return Some(());
     }
     if panel.get("queries").is_none() {
-        return set_entry(panel, "color", color);
+        return set_color_entry(panel, "color", change.color);
     }
     match panel.get_mut("queries")?.get_mut(change.query)? {
         // Entries in `[...]` are values, `[[...]]` creates tables
-        query @ (Item::Value(_) | Item::Table(_)) => set_entry(query, "color", color),
+        query @ (Item::Value(_) | Item::Table(_)) => set_color_entry(query, "color", change.color),
         _ => None,
     }
 }
@@ -240,7 +249,8 @@ by_container = true
             };
             set_color(text, "x", &change)
         };
-        let green = Some(Color::Green);
+        use ColorChoice::{Auto, Fixed};
+        let green = Fixed(Color::Green);
         for (index, query, series, color, old, new) in [
             (
                 0,
@@ -251,7 +261,7 @@ by_container = true
                 "query = 'q1', color = \"green\" }",
             ),
             (0, 1, "two", green, "color = \"red\"", "color = \"green\""),
-            (0, 1, "two", None, "color = \"red\", ", ""),
+            (0, 1, "two", Auto, "color = \"red\", ", ""),
             (
                 2,
                 0,
@@ -264,7 +274,7 @@ by_container = true
                 3,
                 0,
                 "a",
-                Some(Color::Orange),
+                Fixed(Color::Orange),
                 "[\"a\", \"b\"]",
                 "[\"b\", \"a\"]",
             ),
@@ -279,23 +289,23 @@ by_container = true
             one.contains("legend = \"{{name}}\"\ncolors = { \"Pi-hole (24 h)\" = \"green\" }\n"),
             "{one}"
         );
-        let two = set(&one, 1, 0, "b", Some(Color::Gray)).unwrap();
+        let two = set(&one, 1, 0, "b", Fixed(Color::Gray)).unwrap();
         assert_eq!(
             parse(&two).unwrap().list[0].rows[0].panels[1].colors["b"],
             Color::Gray
         );
         let back = set(
-            &set(&two, 1, 0, "b", None).unwrap(),
+            &set(&two, 1, 0, "b", Auto).unwrap(),
             1,
             0,
             "Pi-hole (24 h)",
-            None,
+            Auto,
         );
         assert_eq!(back.unwrap(), text);
 
         use EditError::{Changed, ColorUnavailable, UnlistedContainer};
         assert!(matches!(
-            set(text, 3, 0, "a", Some(Color::Red)),
+            set(text, 3, 0, "a", Fixed(Color::Red)),
             Err(ColorUnavailable)
         ));
         assert!(matches!(

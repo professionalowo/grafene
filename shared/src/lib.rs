@@ -48,7 +48,13 @@ pub struct Rename {
     pub new: String,
 }
 
-/// A `color` of `None` goes back to automatic assignment
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorChoice {
+    Auto,
+    Fixed(Color),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Recolor {
     pub row: usize,
@@ -57,7 +63,7 @@ pub struct Recolor {
     pub title: String,
     pub query: usize,
     pub series: Arc<str>,
-    pub color: Option<Color>,
+    pub color: ColorChoice,
 }
 
 /// The variant order is the slot number in style.css
