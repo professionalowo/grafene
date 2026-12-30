@@ -1,12 +1,11 @@
 use compact_str::CompactString;
-use serde::{Deserialize, Deserializer, de::Visitor};
-use serde_json::value::RawValue;
-use std::{
-    borrow::{Borrow, Cow},
-    collections::BTreeMap,
-    fmt,
-    sync::Arc,
+use serde::{
+    Deserialize, Deserializer,
+    de::{MapAccess, Visitor},
 };
+use serde_json::value::RawValue;
+use smallvec::SmallVec;
+use std::{borrow::Cow, fmt, marker::PhantomData, sync::Arc};
 
 #[derive(Deserialize)]
 pub(super) struct Response<'a> {
@@ -59,19 +58,42 @@ impl<'de> Deserialize<'de> for Value {
     }
 }
 
-#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Deserialize)]
 struct Text<'a>(#[serde(borrow)] Cow<'a, str>);
 
-impl Borrow<str> for Text<'_> {
-    fn borrow(&self) -> &str {
-        &self.0
+struct Label<'a> {
+    name: Text<'a>,
+    value: Text<'a>,
+}
+
+pub(super) struct Labels<'a>(SmallVec<[Label<'a>; 4]>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for Labels<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct List<'a>(PhantomData<Labels<'a>>);
+        impl<'de: 'a, 'a> Visitor<'de> for List<'a> {
+            type Value = Labels<'a>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("labels")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Labels<'a>, A::Error> {
+                let mut labels = SmallVec::new();
+                while let Some((name, value)) = map.next_entry()? {
+                    labels.push(Label { name, value });
+                }
+                Ok(Labels(labels))
+            }
+        }
+        deserializer.deserialize_map(List(PhantomData))
     }
 }
 
-#[derive(Deserialize)]
-pub(super) struct Labels<'a>(#[serde(borrow)] BTreeMap<Text<'a>, Text<'a>>);
-
 impl Labels<'_> {
+    fn get(&self, name: &str) -> Option<&Text<'_>> {
+        let label = self.0.iter().find(|label| label.name.0 == name)?;
+        Some(&label.value)
+    }
+
     pub(super) fn fill(&self, template: &str) -> Arc<str> {
         let mut out = CompactString::default();
         let mut rest = template;
@@ -79,7 +101,7 @@ impl Labels<'_> {
             && let Some((key, tail)) = tail.split_once("}}")
         {
             out.push_str(text);
-            match self.0.get(key) {
+            match self.get(key) {
                 Some(value) => out.push_str(&value.0),
                 None => out.extend(["{{", key, "}}"]),
             }
@@ -125,7 +147,7 @@ mod tests {
             serde_json::from_str(r#"{"a": "{{b}}", "b": "x", "c": "\"\u00e4\""}"#).unwrap();
         assert_eq!(&*labels.fill("{{a}}"), "{{b}}");
         assert_eq!(&*labels.fill("{{c}}"), "\"ä\"");
-        let borrowed = |key: &str| matches!(labels.0[key].0, Cow::Borrowed(_));
+        let borrowed = |key: &str| matches!(labels.get(key).unwrap().0, Cow::Borrowed(_));
         assert!(borrowed("a") && !borrowed("c"));
     }
 }
