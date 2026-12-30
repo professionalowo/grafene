@@ -61,5 +61,5 @@ COPY --from=web /www /www
 ENV GRAFENE_CONFIG=/config/grafene.toml
 USER 1000:1000
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=4s --start-period=5s CMD ["/grafene", "healthcheck"]
+HEALTHCHECK --interval=2m --timeout=4s --start-period=5s CMD ["/grafene", "healthcheck"]
 ENTRYPOINT ["/grafene"]
