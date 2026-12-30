@@ -5,7 +5,7 @@ mod store;
 pub use error::EditError;
 pub use store::Store;
 
-use error::PanelError;
+use error::{PanelError, ParseError};
 use grafene_shared::{self as shared, Color, Data, Kind, Level, Size, Step, Unit};
 use serde::Deserialize;
 use std::{
@@ -251,13 +251,13 @@ impl Panel {
     }
 }
 
-fn parse(text: &str) -> Result<Boards, String> {
-    let mut boards: Boards = toml::from_str(text).map_err(|e| e.to_string())?;
+fn parse(text: &str) -> Result<Boards, ParseError> {
+    let mut boards: Boards = toml::from_str(text)?;
     if boards.list.is_empty() {
-        return Err("kein Dashboard angelegt".into());
+        return Err(ParseError::NoDashboards);
     }
     if boards.containers.len() > 8 {
-        return Err("containers: hoechstens 8, mehr Farben sind nicht unterscheidbar".into());
+        return Err(ParseError::TooManyContainers);
     }
     let names: Vec<_> = boards.containers.iter().map(Container::name).collect();
     let containers = names.join("|");
@@ -269,15 +269,19 @@ fn parse(text: &str) -> Result<Boards, String> {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
         {
-            return Err(format!("uid \"{uid}\": nur a-z, 0-9, - und _ erlaubt"));
+            return Err(ParseError::InvalidUid(uid.clone()));
         }
-        if !uids.insert(uid.clone()) {
-            return Err(format!("uid \"{uid}\" ist doppelt"));
+        if !uids.insert(&**uid) {
+            return Err(ParseError::DuplicateUid(uid.clone()));
         }
         for panel in board.rows.iter_mut().flat_map(|r| &mut r.panels) {
             panel
                 .prepare(&containers)
-                .map_err(|e| format!("Dashboard \"{uid}\", Panel \"{}\": {e}", panel.title))?;
+                .map_err(|source| ParseError::Panel {
+                    uid: uid.clone(),
+                    title: panel.title.clone(),
+                    source,
+                })?;
         }
     }
     Ok(boards)
@@ -287,7 +291,7 @@ fn parse(text: &str) -> Result<Boards, String> {
 mod tests {
     use super::*;
 
-    fn panel(fields: &str) -> Result<Boards, String> {
+    fn panel(fields: &str) -> Result<Boards, ParseError> {
         parse(&format!(
             "containers = ['a', 'b']\n[[dashboard]]\nuid = 'x'\ntitle = 'X'\n[[dashboard.row]]\ntitle = 'R'\n[[dashboard.row.panel]]\ntype = 'stat'\ntitle = 'P'\n{fields}"
         ))
@@ -346,7 +350,7 @@ mod tests {
             ("query = 'x'\nfarbe = 'rot'", "farbe"),
             ("query = 'x'\nunit = 'liter'", "liter"),
         ] {
-            let error = panel(fields).unwrap_err();
+            let error = panel(fields).unwrap_err().to_string();
             assert!(error.contains(part), "{fields}: {error}");
         }
     }
@@ -365,6 +369,7 @@ mod tests {
         assert!(
             parse(&text)
                 .unwrap_err()
+                .to_string()
                 .contains("kein gueltiger Containername")
         );
     }

@@ -3,7 +3,7 @@ use grafene_shared::{Color, Kind, Recolor, Rename, Target};
 use toml_edit::{Document, DocumentMut, InlineTable, Item, Value};
 
 fn parse_current(text: &str) -> Result<Boards, EditError> {
-    parse(text).map_err(EditError::Broken)
+    parse(text).map_err(|e| EditError::Broken(e.to_string()))
 }
 
 fn parse_document(text: &str) -> Result<DocumentMut, EditError> {

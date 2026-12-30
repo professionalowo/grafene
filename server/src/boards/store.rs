@@ -96,7 +96,7 @@ impl State {
             }
             Err(e) => {
                 eprintln!("{}: {e}", path.display());
-                self.current.error = Some(e);
+                self.current.error = Some(e.to_string());
             }
         }
     }
@@ -113,7 +113,7 @@ impl Store {
         };
         let boards = parse(&text).map_err(|e| match &path {
             Some(p) => format!("{}: {e}", p.display()),
-            None => e,
+            None => e.to_string(),
         })?;
         Ok(Self {
             path,

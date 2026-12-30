@@ -1,4 +1,4 @@
-use std::io;
+use std::{io, sync::Arc};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -15,6 +15,26 @@ pub enum EditError {
     Broken(String),
     #[error("dashboards.toml lässt sich nicht speichern: {0}")]
     Storage(#[source] io::Error),
+}
+
+#[derive(Debug, Error)]
+pub(super) enum ParseError {
+    #[error(transparent)]
+    Toml(#[from] toml::de::Error),
+    #[error("kein Dashboard angelegt")]
+    NoDashboards,
+    #[error("containers: hoechstens 8, mehr Farben sind nicht unterscheidbar")]
+    TooManyContainers,
+    #[error("uid \"{0}\": nur a-z, 0-9, - und _ erlaubt")]
+    InvalidUid(Arc<str>),
+    #[error("uid \"{0}\" ist doppelt")]
+    DuplicateUid(Arc<str>),
+    #[error("Dashboard \"{uid}\", Panel \"{title}\": {source}")]
+    Panel {
+        uid: Arc<str>,
+        title: Arc<str>,
+        source: PanelError,
+    },
 }
 
 #[derive(Debug, Error)]
