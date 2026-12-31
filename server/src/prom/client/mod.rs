@@ -1,9 +1,12 @@
+mod params;
+
 use super::{
     answer::{ReadAnswer, ReadReading, ReadSeries},
     error::PrometheusError,
 };
 use grafene_shared::{Grid, Reading, Series};
-use serde::{Serialize, de::DeserializeSeed};
+use params::{InstantParams, Params, RangeParams};
+use serde::de::DeserializeSeed;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
@@ -12,32 +15,6 @@ const PARALLEL: usize = 6;
 const ATTEMPTS: u32 = 3;
 const FIRST_PAUSE: Duration = Duration::from_millis(200);
 const KEEP_OPEN: Duration = Duration::from_secs(2);
-
-trait Params: Serialize {
-    const PATH: &'static str;
-}
-
-#[derive(Serialize)]
-struct InstantParams<'a> {
-    query: &'a str,
-    time: i64,
-}
-
-impl Params for InstantParams<'_> {
-    const PATH: &'static str = "query";
-}
-
-#[derive(Serialize)]
-struct RangeParams<'a> {
-    query: &'a str,
-    start: i64,
-    end: i64,
-    step: i64,
-}
-
-impl Params for RangeParams<'_> {
-    const PATH: &'static str = "query_range";
-}
 
 pub struct Prometheus {
     http: reqwest::Client,
