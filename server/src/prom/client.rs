@@ -3,7 +3,7 @@ use super::{
     error::PrometheusError,
 };
 use grafene_shared::{Grid, Reading, Series};
-use serde::de::DeserializeSeed;
+use serde::{Serialize, de::DeserializeSeed};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
@@ -12,6 +12,32 @@ const PARALLEL: usize = 6;
 const ATTEMPTS: u32 = 3;
 const FIRST_PAUSE: Duration = Duration::from_millis(200);
 const KEEP_OPEN: Duration = Duration::from_secs(2);
+
+trait Params: Serialize {
+    const PATH: &'static str;
+}
+
+#[derive(Serialize)]
+struct InstantParams<'a> {
+    query: &'a str,
+    time: i64,
+}
+
+impl Params for InstantParams<'_> {
+    const PATH: &'static str = "query";
+}
+
+#[derive(Serialize)]
+struct RangeParams<'a> {
+    query: &'a str,
+    start: i64,
+    end: i64,
+    step: i64,
+}
+
+impl Params for RangeParams<'_> {
+    const PATH: &'static str = "query_range";
+}
 
 pub struct Prometheus {
     http: reqwest::Client,
@@ -32,36 +58,36 @@ impl Prometheus {
         })
     }
 
-    async fn get<T>(
+    fn api_path(&self, path: &str) -> String {
+        let url = self.url.as_ref();
+        format!("{url}/api/v1/{path}")
+    }
+
+    async fn get<T, P: Params>(
         &self,
-        path: &str,
-        params: &[(&str, &str)],
+        params: &P,
         read: impl for<'de> DeserializeSeed<'de, Value = Option<T>> + Copy,
     ) -> Result<Vec<T>, PrometheusError> {
         let mut pause = FIRST_PAUSE;
         for _ in 1..ATTEMPTS {
-            match self.try_get(path, params, read).await {
+            match self.try_get(params, read).await {
                 Err(PrometheusError::Unreachable) => tokio::time::sleep(pause).await,
                 result => return result,
             }
             pause *= 2;
         }
-        self.try_get(path, params, read).await
+        self.try_get(params, read).await
     }
 
     /// Holds a slot for one attempt only, not during the pauses in between
-    async fn try_get<T>(
+    async fn try_get<T, P: Params>(
         &self,
-        path: &str,
-        params: &[(&str, &str)],
+        params: &P,
         read: impl for<'de> DeserializeSeed<'de, Value = Option<T>> + Copy,
     ) -> Result<Vec<T>, PrometheusError> {
         // Only fails if the semaphore is closed, which never happens
         let _slot = self.slots.acquire().await;
-        let request = self
-            .http
-            .get(format!("{}/api/v1/{path}", self.url))
-            .query(params);
+        let request = self.http.get(self.api_path(P::PATH)).query(params);
         let unreachable = |e: reqwest::Error| {
             eprintln!("Prometheus: {e:?}");
             // Another attempt would wait just as long
@@ -96,8 +122,8 @@ impl Prometheus {
         legend: &str,
         now: i64,
     ) -> Result<Vec<Reading>, PrometheusError> {
-        let params = [("query", query), ("time", &now.to_string())];
-        self.get("query", &params, ReadReading { legend }).await
+        let params = InstantParams { query, time: now };
+        self.get(&params, ReadReading { legend }).await
     }
 
     pub(super) async fn range(
@@ -106,14 +132,13 @@ impl Prometheus {
         legend: &str,
         grid: Grid,
     ) -> Result<Vec<Series>, PrometheusError> {
-        let params = [
-            ("query", query),
-            ("start", &grid.start.to_string()),
-            ("end", &grid.end().to_string()),
-            ("step", &grid.step.to_string()),
-        ];
-        self.get("query_range", &params, ReadSeries { legend, grid })
-            .await
+        let params = RangeParams {
+            query,
+            start: grid.start,
+            end: grid.end(),
+            step: grid.step,
+        };
+        self.get(&params, ReadSeries { legend, grid }).await
     }
 }
 
@@ -150,9 +175,7 @@ mod tests {
             http: http.build().unwrap(),
             ..Prometheus::new(&url).unwrap()
         };
-        let result = prometheus
-            .get("query", &[], ReadReading { legend: "" })
-            .await;
+        let result = prometheus.instant("", "", 0).await;
         (
             result.map(|readings| readings.len()),
             count.load(Ordering::SeqCst),
