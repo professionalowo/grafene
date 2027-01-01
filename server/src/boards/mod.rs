@@ -257,9 +257,6 @@ fn parse(text: &str) -> Result<Boards, ParseError> {
     if boards.list.is_empty() {
         return Err(ParseError::NoDashboards);
     }
-    if boards.containers.len() > 8 {
-        return Err(ParseError::TooManyContainers);
-    }
     let containers = boards.containers.iter().map(Container::name).join("|");
     let mut uids = HashSet::new();
     for board in &mut boards.list {
@@ -353,6 +350,21 @@ mod tests {
             let error = panel(fields).unwrap_err().to_string();
             assert!(error.contains(part), "{fields}: {error}");
         }
+    }
+
+    #[test]
+    fn accepts_more_containers_than_colors() {
+        let names: Vec<_> = (0..=Color::auto().count())
+            .map(|i| format!("c{i}"))
+            .collect();
+        let text = format!(
+            "containers = {names:?}\n[[dashboard]]\nuid = 'x'\ntitle = 'X'\n[[dashboard.row]]\ntitle = 'R'\n[[dashboard.row.panel]]\ntype = 'state'\ntitle = 'P'\nquery = '$containers'"
+        );
+        let boards = parse(&text).unwrap();
+        assert_eq!(
+            *boards.list[0].rows[0].panels[0].queries[0].query,
+            names.join("|")
+        );
     }
 
     #[test]

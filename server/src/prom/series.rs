@@ -99,4 +99,26 @@ mod tests {
         );
         assert_eq!(*out[2].points, [Some(3.0), None]);
     }
+
+    #[test]
+    fn folds_listed_containers_without_a_color() {
+        let colors = Color::auto().count();
+        let names: Vec<_> = (0..colors + 2).map(|i| format!("c{i}")).collect();
+        let series = names.iter().map(|name| Series {
+            name: name.as_str().into(),
+            points: Box::from([Some(1.0)]),
+            ..Series::default()
+        });
+        let containers: Vec<_> = names
+            .iter()
+            .map(|name| Container::try_from(Box::from(name.as_str())).unwrap())
+            .collect();
+        let out = fold_containers(series.collect(), &containers, 1);
+        assert_eq!(out.len(), colors + 1);
+        assert_eq!(
+            (&*out[colors].name, out[colors].color),
+            ("Übrige", Color::Gray)
+        );
+        assert_eq!(*out[colors].points, [Some(2.0)]);
+    }
 }

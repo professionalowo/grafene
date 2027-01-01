@@ -20,9 +20,9 @@
 #   warn_below, critical_below   yellow or red below this value (optional)
 #   w, h       width (1-24) and height (1-40), otherwise the default size of the type
 #   stacked    stack the series
-#   by_container   fixed color for every container in the list, all others are added up as "Übrige"
+#   by_container   fixed color for the first 8 containers in the list, all others are added up as "Übrige"
 
-# At most 8, the order determines the color
+# The order determines the color. From the 9th on, by_container adds them to "Übrige"
 containers = ["jellyfin", "pihole", "dnsdist", "nginx", "prometheus", "grafana", "gatus", "grafene"]
 
 
