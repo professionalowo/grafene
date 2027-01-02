@@ -5,9 +5,9 @@ use super::{
     error::PrometheusError,
 };
 use grafene_shared::{Grid, Reading, Series};
-use params::{InstantParams, Params, RangeParams};
-use serde::de::DeserializeSeed;
-use std::time::Duration;
+use params::{Endpoints, InstantParams, Params, RangeParams};
+use serde::de::{DeserializeSeed, Error};
+use std::{str, time::Duration};
 use tokio::sync::Semaphore;
 
 /// More than 6 was not faster when measured, and every connection costs memory
@@ -18,7 +18,7 @@ const KEEP_OPEN: Duration = Duration::from_secs(2);
 
 pub struct Prometheus {
     http: reqwest::Client,
-    url: Box<str>,
+    endpoints: Endpoints,
     slots: Semaphore,
 }
 
@@ -29,15 +29,10 @@ impl Prometheus {
             .pool_idle_timeout(KEEP_OPEN)
             .build()?;
         Ok(Self {
+            endpoints: Endpoints::new(&http, url)?,
             http,
-            url: url.trim_end_matches('/').into(),
             slots: Semaphore::new(PARALLEL),
         })
-    }
-
-    fn api_path(&self, path: &str) -> String {
-        let url = self.url.as_ref();
-        format!("{url}/api/v1/{path}")
     }
 
     async fn get<T, P: Params>(
@@ -64,7 +59,8 @@ impl Prometheus {
     ) -> Result<Vec<T>, PrometheusError> {
         // Only fails if the semaphore is closed, which never happens
         let _slot = self.slots.acquire().await;
-        let request = self.http.get(self.api_path(P::PATH)).query(params);
+        let endpoint = P::endpoint(&self.endpoints).clone();
+        let request = self.http.get(endpoint).query(params);
         let unreachable = |e: reqwest::Error| {
             eprintln!("Prometheus: {e:?}");
             // Another attempt would wait just as long
@@ -77,9 +73,14 @@ impl Prometheus {
         let response = request.send().await.map_err(unreachable)?;
         let status = response.status();
         let body = response.bytes().await.map_err(unreachable)?;
-        let mut json = serde_json::Deserializer::from_slice(&body);
-        let answer = ReadAnswer(read).deserialize(&mut json);
-        let answer = answer.and_then(|answer| json.end().map(|()| answer));
+        let parse = |text| {
+            let mut json = serde_json::Deserializer::from_str(text);
+            let answer = ReadAnswer(read).deserialize(&mut json)?;
+            json.end().map(|()| answer)
+        };
+        // `from_slice` would check every value on its own, which is slower
+        let text = str::from_utf8(&body).map_err(serde_json::Error::custom);
+        let answer = text.and_then(parse);
         answer.map_err(|e| {
             // While starting, Prometheus sends 503 with plain text. Query errors can also be 503,
             // but with JSON, so the status only counts if the body cannot be read
@@ -157,6 +158,19 @@ mod tests {
             result.map(|readings| readings.len()),
             count.load(Ordering::SeqCst),
         )
+    }
+
+    #[test]
+    fn checks_address() {
+        for url in ["http://prometheus:9090", "https://example.org/prometheus/"] {
+            let prometheus = Prometheus::new(url).unwrap();
+            let query = InstantParams::endpoint(&prometheus.endpoints);
+            let expected = format!("{}/api/v1/query", url.trim_end_matches('/'));
+            assert_eq!(query.as_str(), expected);
+        }
+        for url in ["", "prometheus", "prometheus:9090"] {
+            assert!(Prometheus::new(url).is_err(), "{url}");
+        }
     }
 
     fn answer(status: &str, body: &str) -> String {

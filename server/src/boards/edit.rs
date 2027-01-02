@@ -24,7 +24,7 @@ fn find(doc: &mut DocumentMut, board: usize, target: Target) -> Option<&mut Item
 }
 
 fn set_value(value: &mut Value, new: &str) {
-    let decor = value.decor().clone();
+    let decor = std::mem::take(value.decor_mut());
     *value = new.into();
     *value.decor_mut() = decor;
 }

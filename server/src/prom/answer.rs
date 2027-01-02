@@ -171,6 +171,7 @@ impl<'de> Visitor<'de> for ReadSeries<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use grafene_shared::Finite;
 
     const GRID: Grid = Grid {
         start: 60,
@@ -204,8 +205,8 @@ mod tests {
         assert_eq!(
             series,
             [
-                ("a", &[Some(1.0), None][..]),
-                ("b", &[None, Some(2.0)]),
+                ("a", &[Finite::new(1.0), None][..]),
+                ("b", &[None, Finite::new(2.0)]),
                 ("c", &[None, None])
             ]
         );

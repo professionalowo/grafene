@@ -90,7 +90,7 @@ pub fn time_labels(grid: Grid) -> Box<[(f64, String)]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use grafene_shared::{Data, RANGES};
+    use grafene_shared::{Data, Finite, RANGES};
 
     const GRID: Grid = Grid {
         start: 0,
@@ -100,7 +100,7 @@ mod tests {
 
     fn panel(stacked: bool, points: [[Option<f32>; 2]; 2]) -> Panel {
         let series = points.map(|points| Series {
-            points: Box::from(points),
+            points: Box::from(points.map(|p| p.and_then(Finite::new))),
             ..Series::default()
         });
         Panel {

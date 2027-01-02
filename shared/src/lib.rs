@@ -1,6 +1,9 @@
+mod finite;
 pub mod format;
 
-use serde::{Deserialize, Serialize, Serializer};
+pub use finite::Finite;
+
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub const RANGES: [(u32, &str); 5] = [
@@ -183,7 +186,7 @@ pub struct Panel {
 impl Panel {
     pub fn level(&self, value: f64) -> Option<Level> {
         let first = self.steps.first()?;
-        let hit = self.steps.iter().rev().find(|step| value >= step.from);
+        let hit = self.steps.iter().rfind(|step| value >= step.from);
         Some(hit.unwrap_or(first).level)
     }
 
@@ -268,22 +271,7 @@ pub struct Series {
     pub query: usize,
     /// The color is set in dashboards.toml, not assigned
     pub fixed: bool,
-    #[serde(serialize_with = "rounded")]
-    pub points: Box<[Option<f32>]>,
-}
-
-/// Keeps 5 significant digits
-fn round(value: f32) -> f32 {
-    if value == 0.0 {
-        return value;
-    }
-    let value = f64::from(value);
-    let scale = 10f64.powi(4 - value.abs().log10().floor() as i32);
-    ((value * scale).round() / scale) as f32
-}
-
-fn rounded<S: Serializer>(points: &[Option<f32>], serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_seq(points.iter().map(|point| point.map(round)))
+    pub points: Box<[Option<Finite>]>,
 }
 
 impl Series {
@@ -327,27 +315,5 @@ mod tests {
         };
         assert_eq!(p.state(0.0), (Level::Good, "Nein"));
         assert_eq!(p.state(1.0), (Level::Warn, "Ja"));
-    }
-
-    #[test]
-    fn rounds_points() {
-        for (value, short) in [
-            (0.0, 0.0),
-            (12.345678, 12.346),
-            (-0.001234567, -0.0012346),
-            (999_999.0, 1_000_000.0),
-            (1_234_567_890.0, 1_234_600_000.0),
-            (42.0, 42.0),
-        ] {
-            assert_eq!(round(value), short);
-        }
-        assert!(round(f32::MAX).is_finite() && round(f32::from_bits(1)) > 0.0);
-
-        let series = Series {
-            points: Box::from([Some(12.345678), None]),
-            ..Series::default()
-        };
-        let json = serde_json::to_string(&series).unwrap();
-        assert!(json.ends_with(r#""points":[12.346,null]}"#), "{json}");
     }
 }

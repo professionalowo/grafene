@@ -29,7 +29,7 @@ fn present(series: &[&Series], len: usize) -> Box<[usize]> {
 
 fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) -> Box<[Curve]> {
     let shared = stacked.then(|| present(series, grid.len));
-    let mut base = vec![0.0; grid.len];
+    let mut base = stacked.then(|| vec![0.0; grid.len]);
     let fill = match (stacked, series.len()) {
         (true, _) => 0.35,
         (false, 1) => 0.1,
@@ -39,10 +39,13 @@ fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64)
         .iter()
         .map(|s| {
             let value = |i: usize| s.value(i);
-            let point = |i: usize| Point {
-                x: x(i, grid.len),
-                y: y(base[i] + value(i).unwrap_or(0.0)) as f32,
-                floor: if stacked { y(base[i]) as f32 } else { 1.0 },
+            let point = |i: usize| {
+                let base = base.as_ref().map(|base| base[i]);
+                Point {
+                    x: x(i, grid.len),
+                    y: y(base.unwrap_or(0.0) + value(i).unwrap_or(0.0)) as f32,
+                    floor: base.map_or(1.0, |base| y(base) as f32),
+                }
             };
             let draw = |present: &[usize]| {
                 let points = |run: &[usize]| run.iter().map(|i| point(*i)).collect();
@@ -52,7 +55,7 @@ fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64)
                 Some(shared) => draw(shared),
                 None => draw(&present(slice::from_ref(s), grid.len)),
             };
-            if stacked {
+            if let Some(base) = &mut base {
                 for (i, b) in base.iter_mut().enumerate() {
                     *b += value(i).unwrap_or(0.0);
                 }
@@ -452,6 +455,7 @@ pub fn Table(panel: Arc<Panel>, grid: Grid) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use grafene_shared::Finite;
 
     const GRID: Grid = Grid {
         start: 0,
@@ -461,7 +465,7 @@ mod tests {
 
     fn series<const N: usize>(points: [Option<f32>; N]) -> Series {
         Series {
-            points: Box::from(points),
+            points: Box::from(points.map(|p| p.and_then(Finite::new))),
             ..Series::default()
         }
     }

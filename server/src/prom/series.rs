@@ -1,5 +1,5 @@
 use crate::boards::{self, Container};
-use grafene_shared::{Color, Series};
+use grafene_shared::{Color, Finite, Series};
 use smallvec::SmallVec;
 
 pub(super) fn fix_colors(series: &mut [Series], def: &boards::Panel, query: &boards::Query) {
@@ -42,7 +42,7 @@ pub(super) fn fold_containers(
         });
         for (total, value) in sum.points.iter_mut().zip(s.points) {
             if let Some(value) = value {
-                *total = Some(total.unwrap_or(0.0) + value);
+                *total = Finite::new(total.map_or(0.0, Finite::get) + value.get());
             }
         }
     }
@@ -80,8 +80,8 @@ mod tests {
         };
         let out = fold_containers(
             vec![
-                s("a", Some(1.0)),
-                s("b", Some(2.0)),
+                s("a", Finite::new(1.0)),
+                s("b", Finite::new(2.0)),
                 s("pihole", None),
                 s("jellyfin", None),
             ],
@@ -97,7 +97,7 @@ mod tests {
                 ("Übrige", Color::Gray)
             ]
         );
-        assert_eq!(*out[2].points, [Some(3.0), None]);
+        assert_eq!(*out[2].points, [Finite::new(3.0), None]);
     }
 
     #[test]
@@ -106,7 +106,7 @@ mod tests {
         let names: Vec<_> = (0..colors + 2).map(|i| format!("c{i}")).collect();
         let series = names.iter().map(|name| Series {
             name: name.as_str().into(),
-            points: Box::from([Some(1.0)]),
+            points: Box::from([Finite::new(1.0)]),
             ..Series::default()
         });
         let containers: Vec<_> = names
@@ -119,6 +119,6 @@ mod tests {
             (&*out[colors].name, out[colors].color),
             ("Übrige", Color::Gray)
         );
-        assert_eq!(*out[colors].points, [Some(2.0)]);
+        assert_eq!(*out[colors].points, [Finite::new(2.0)]);
     }
 }

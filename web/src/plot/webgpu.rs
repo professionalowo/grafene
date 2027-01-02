@@ -254,19 +254,20 @@ impl Scene {
 }
 
 fn points(update: &Update) -> Box<[Point]> {
-    let runs = update.drawing.curves.iter().flat_map(|curve| &curve.runs);
-    runs.flat_map(|run| {
+    let runs = || update.drawing.curves.iter().flat_map(|curve| &curve.runs);
+    let mut points = Vec::with_capacity(runs().map(|run| run.len()).sum());
+    for run in runs() {
         let paths = update.paths(run).enumerate();
-        paths.map(|(i, (old, new))| Point {
+        points.extend(paths.map(|(i, (old, new))| Point {
             x: new.x,
             y: new.y,
             floor: new.floor,
             start: u32::from(i == 0),
             old_y: old.y,
             old_floor: old.floor,
-        })
-    })
-    .collect()
+        }));
+    }
+    points.into_boxed_slice()
 }
 
 fn styles(curves: &[Curve], palette: &Palette) -> Box<[Style]> {

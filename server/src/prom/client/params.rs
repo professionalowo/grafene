@@ -1,7 +1,28 @@
+use reqwest::{Client, Url};
 use serde::Serialize;
 
+pub(super) struct Endpoints {
+    query: Url,
+    query_range: Url,
+}
+
+impl Endpoints {
+    pub(super) fn new(http: &Client, prometheus: &str) -> reqwest::Result<Self> {
+        let prometheus = prometheus.trim_end_matches('/');
+        // Building a request also checks the scheme and the host, `Url::parse` does not
+        let endpoint = |path| {
+            let request = http.get(format!("{prometheus}/api/v1/{path}")).build()?;
+            Ok(request.url().clone())
+        };
+        Ok(Self {
+            query: endpoint("query")?,
+            query_range: endpoint("query_range")?,
+        })
+    }
+}
+
 pub(super) trait Params: Serialize {
-    const PATH: &'static str;
+    fn endpoint(endpoints: &Endpoints) -> &Url;
 }
 
 #[derive(Serialize)]
@@ -11,7 +32,9 @@ pub(super) struct InstantParams<'a> {
 }
 
 impl Params for InstantParams<'_> {
-    const PATH: &'static str = "query";
+    fn endpoint(endpoints: &Endpoints) -> &Url {
+        &endpoints.query
+    }
 }
 
 #[derive(Serialize)]
@@ -23,5 +46,7 @@ pub(super) struct RangeParams<'a> {
 }
 
 impl Params for RangeParams<'_> {
-    const PATH: &'static str = "query_range";
+    fn endpoint(endpoints: &Endpoints) -> &Url {
+        &endpoints.query_range
+    }
 }

@@ -1,5 +1,5 @@
 use super::response::Measurement;
-use grafene_shared::Grid;
+use grafene_shared::{Finite, Grid};
 use serde::{
     Deserializer,
     de::{DeserializeSeed, SeqAccess, Visitor},
@@ -10,7 +10,7 @@ use std::fmt;
 pub(super) struct Points(pub(super) Grid);
 
 impl<'de> DeserializeSeed<'de> for Points {
-    type Value = Box<[Option<f32>]>;
+    type Value = Box<[Option<Finite>]>;
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
         deserializer.deserialize_seq(self)
@@ -18,7 +18,7 @@ impl<'de> DeserializeSeed<'de> for Points {
 }
 
 impl<'de> Visitor<'de> for Points {
-    type Value = Box<[Option<f32>]>;
+    type Value = Box<[Option<Finite>]>;
 
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("a list of measurements")
@@ -31,7 +31,7 @@ impl<'de> Visitor<'de> for Points {
             let index = (time as i64 - grid.start) / grid.step;
             let index = usize::try_from(index).ok();
             if let Some(point) = index.and_then(|i| points.get_mut(i)) {
-                *point = value.0.map(|v| v as f32);
+                *point = value.0.and_then(|v| Finite::new(v as f32));
             }
         }
         Ok(points)
@@ -52,7 +52,7 @@ mod tests {
         let read =
             |json: &str| Points(grid).deserialize(&mut serde_json::Deserializer::from_str(json));
         let out = read(r#"[[60, "1"], [180, "3"], [240, "4"]]"#).unwrap();
-        assert_eq!(*out, [Some(1.0), None, Some(3.0)]);
+        assert_eq!(*out, [Finite::new(1.0), None, Finite::new(3.0)]);
         assert!(read(r#"{"a": 1}"#).is_err());
         assert!(read(r#"[[60, "1"], [120]]"#).is_err());
     }
