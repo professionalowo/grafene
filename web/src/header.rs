@@ -71,17 +71,17 @@ fn Navigation(page: Page, selected: RwSignal<Option<Arc<str>>>) -> impl IntoView
     });
     view! {
         <nav node_ref=nav>
-            {move || boards.get().into_iter().enumerate().map(|(i, b)| {
+            {move || boards.with(|list| list.iter().enumerate().map(|(i, b)| {
                 let href = format!("#{}", b.uid);
                 if selected.with(|s| s.as_ref() != Some(&b.uid)) {
-                    return view! { <a href=href>{b.title}</a> }.into_any();
+                    return view! { <a href=href>{b.title.clone()}</a> }.into_any();
                 }
                 let saved = Callback::new(move |new| boards.update(|b| b[i].title = new));
                 view! {
-                    <Title page uid=b.uid target=Target::Dashboard title=b.title saved heading=Heading::Link(href) />
+                    <Title page uid=b.uid.clone() target=Target::Dashboard title=b.title.clone() saved heading=Heading::Link(href) />
                 }
                 .into_any()
-            }).collect_view()}
+            }).collect_view())}
         </nav>
     }
 }

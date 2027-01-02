@@ -287,8 +287,8 @@ fn Lines(
         labels.get().into_iter().map(label).collect_view()
     };
     let gridlines = move || {
-        let line = |(p, _)| view! { <div class="gridline" style=format!("bottom: {p:.2}%")></div> };
-        labels.get().into_iter().map(line).collect_view()
+        let line = |(p, _): &(f64, String)| view! { <div class="gridline" style=format!("bottom: {p:.2}%")></div> };
+        labels.with(|labels| labels.iter().map(line).collect_view())
     };
     let times = move || {
         let label =
@@ -413,8 +413,12 @@ fn spark_drawing(series: &Series, grid: Grid) -> Drawing {
 pub fn Sparkline(panel: Memo<Arc<Panel>>, grid: Memo<Grid>) -> impl IntoView {
     let present = Memo::new(move |_| panel.with(|p| !p.data.series.is_empty()));
     let drawing = Memo::new(move |_| {
-        let series = panel.with(|p| p.data.series.first().cloned());
-        Arc::new(spark_drawing(&series.unwrap_or_default(), grid.get()))
+        let empty = Series::default();
+        let draw = |p: &Arc<Panel>| {
+            let series = p.data.series.first().unwrap_or(&empty);
+            spark_drawing(series, grid.get())
+        };
+        Arc::new(panel.with(draw))
     });
     move || {
         present

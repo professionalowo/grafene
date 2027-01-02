@@ -60,7 +60,7 @@ pub struct Recolor {
     pub row: usize,
     pub index: usize,
     /// Must match the current title, like `Rename::old`
-    pub title: String,
+    pub title: Arc<str>,
     pub query: usize,
     pub series: Arc<str>,
     pub color: ColorChoice,
