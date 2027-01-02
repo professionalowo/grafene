@@ -1,9 +1,21 @@
 use serde::Deserialize;
 use std::{
-    error::Error,
+    io,
     net::{Ipv4Addr, SocketAddr},
     path::PathBuf,
 };
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("{path}: {source}")]
+    Read { path: String, source: io::Error },
+    /// Without the original error, because it quotes the line, which may contain the password
+    #[error("{path}: {message}")]
+    Invalid { path: String, message: String },
+    #[error("{path}: password must not be empty")]
+    EmptyPassword { path: String },
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,14 +41,21 @@ fn default_web_dir() -> PathBuf {
 }
 
 impl Config {
-    pub fn load() -> Result<Self, Box<dyn Error>> {
+    pub fn load() -> Result<Self, ConfigError> {
         let path = std::env::var("GRAFENE_CONFIG").unwrap_or_else(|_| "grafene.toml".into());
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-        // The full error quotes the line, which may contain the password
-        let config: Self = toml::from_str(&text).map_err(|e| format!("{path}: {}", e.message()))?;
-        if config.password.trim().is_empty() {
-            return Err(format!("{path}: password must not be empty").into());
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(source) => return Err(ConfigError::Read { path, source }),
+        };
+        match toml::from_str::<Self>(&text) {
+            Ok(config) if config.password.trim().is_empty() => {
+                Err(ConfigError::EmptyPassword { path })
+            }
+            Ok(config) => Ok(config),
+            Err(e) => Err(ConfigError::Invalid {
+                path,
+                message: e.message().to_owned(),
+            }),
         }
-        Ok(config)
     }
 }

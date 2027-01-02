@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize, Serializer};
 use std::num::NonZeroU32;
+use thiserror::Error;
 
 /// Neither NaN nor infinite. `Option<Finite>` is as small as an `f32`
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -8,6 +9,10 @@ pub struct Finite(
     /// The bits of the number, combined with those of NaN. Only NaN itself would result in 0
     NonZeroU32,
 );
+
+#[derive(Clone, Copy, Debug, PartialEq, Error)]
+#[error("die Zahl ist nicht endlich")]
+pub struct NotFinite;
 
 const NAN: u32 = f32::NAN.to_bits();
 
@@ -23,10 +28,10 @@ impl Finite {
 }
 
 impl TryFrom<f32> for Finite {
-    type Error = &'static str;
+    type Error = NotFinite;
 
     fn try_from(value: f32) -> Result<Self, Self::Error> {
-        Self::new(value).ok_or("number is too large")
+        Self::new(value).ok_or(NotFinite)
     }
 }
 
@@ -106,7 +111,8 @@ mod tests {
         assert_eq!(json, "[12.346,null]");
         let read: [Option<Finite>; 2] = serde_json::from_str(&json).unwrap();
         assert_eq!(read, [Finite::new(12.346), None]);
-        assert!(serde_json::from_str::<Finite>("1e39").is_err());
+        let error = serde_json::from_str::<Finite>("1e39").unwrap_err();
+        assert!(error.to_string().starts_with(&NotFinite.to_string()));
     }
 
     #[test]

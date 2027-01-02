@@ -1,4 +1,7 @@
-use crate::icons::{LOCK, LOGO, icon};
+use crate::{
+    error::LoginError,
+    icons::{LOCK, LOGO, icon},
+};
 use gloo_net::http::Request;
 use grafene_shared::Login;
 use leptos::{ev, prelude::*, task::spawn_local};
@@ -6,7 +9,7 @@ use leptos::{ev, prelude::*, task::spawn_local};
 #[component]
 pub fn LoginForm(done: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoView {
     let password = RwSignal::new(String::new());
-    let error = RwSignal::new(None::<&str>);
+    let error = RwSignal::new(None::<LoginError>);
     let busy = RwSignal::new(false);
     let submit = move |event: ev::SubmitEvent| {
         event.prevent_default();
@@ -25,9 +28,9 @@ pub fn LoginForm(done: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoVie
             busy.set(false);
             match status {
                 204 => done(),
-                401 => error.set(Some("Falsches Passwort")),
-                429 => error.set(Some("Zu viele Versuche, bitte kurz warten")),
-                _ => error.set(Some("Server nicht erreichbar")),
+                401 => error.set(Some(LoginError::WrongPassword)),
+                429 => error.set(Some(LoginError::TooManyAttempts)),
+                _ => error.set(Some(LoginError::Unreachable)),
             }
         });
     };
@@ -42,7 +45,7 @@ pub fn LoginForm(done: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoVie
                         on:input=move |e| password.set(event_target_value(&e)) />
                 </span>
             </label>
-            {move || error.get().map(|e| view! { <div role="alert">{e}</div> })}
+            {move || error.get().map(|e| view! { <div role="alert">{e.to_string()}</div> })}
             <button class="primary" disabled=move || busy.get()>"Anmelden" <span aria-hidden="true">"->"</span></button>
         </form>
     }

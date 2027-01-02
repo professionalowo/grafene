@@ -1,5 +1,7 @@
 use crate::{
-    Failure, View, flag, get,
+    View,
+    error::RequestError,
+    flag, get,
     header::Header,
     panel::PanelView,
     settings::Setting,
@@ -8,7 +10,7 @@ use crate::{
 use futures_channel::oneshot;
 use grafene_shared::{Board, BoardInfo, Data, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
-use std::{borrow::Cow, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 fn hash() -> String {
     window()
@@ -104,7 +106,7 @@ pub fn Dashboards(
     let board = RwSignal::new(None::<Board>);
     let loading = Memo::new(move |_| board.with(|b| b.as_ref().is_none_or(is_pending)));
     let stale = RwSignal::new(false);
-    let error = RwSignal::new(None::<Cow<'static, str>>);
+    let error = RwSignal::new(None::<RequestError>);
     // Counts requests, so a slow old response cannot overwrite a newer one
     let request = StoredValue::new(0u32);
 
@@ -135,8 +137,8 @@ pub fn Dashboards(
                     error.set(None);
                     stale.set(false);
                 }
-                Err(Failure::LoggedOut) => view.set(View::Login),
-                Err(Failure::Other(e)) => error.set(Some(e)),
+                Err(RequestError::LoggedOut) => view.set(View::Login),
+                Err(e) => error.set(Some(e)),
             }
         });
     });
@@ -187,7 +189,7 @@ pub fn Dashboards(
     view! {
         <Header page selected range interval error />
         {move || error.get().map(|e| view! {
-            <div class="notice failed" role="alert">{e} ". Die Werte unten sind nicht aktuell."</div>
+            <div class="notice failed" role="alert">{e.to_string()} ". Die Werte unten sind nicht aktuell."</div>
         })}
         {move || config_error.get().map(|e| view! {
             <div class="notice" role="alert">

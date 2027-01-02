@@ -2,7 +2,16 @@ use super::{geometry::Curve, motion::Update};
 use grafene_shared::{Color, Size};
 use leptos::{html, prelude::*};
 use std::{cell::Cell, rc::Rc, sync::Arc};
+use thiserror::Error;
 use wasm_bindgen::{JsCast, JsValue, prelude::Closure};
+
+#[derive(Debug, Error)]
+pub enum GpuError {
+    #[error(transparent)]
+    Adapter(#[from] wgpu::RequestAdapterError),
+    #[error(transparent)]
+    Device(#[from] wgpu::RequestDeviceError),
+}
 
 /// Margin in CSS pixels, so lines at the edge are not cut in half
 const PAD: f32 = 2.0;
@@ -54,16 +63,14 @@ pub struct Gpu {
 
 impl Gpu {
     /// `lost` runs if the graphics device fails later
-    pub async fn new(lost: impl Fn() + Send + 'static) -> Result<Self, String> {
+    pub async fn new(lost: impl Fn() + Send + 'static) -> Result<Self, GpuError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions::default())
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor::default())
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         device.set_device_lost_callback(move |_, _| lost());
         let module = device.create_shader_module(wgpu::include_wgsl!("plot.wgsl"));
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

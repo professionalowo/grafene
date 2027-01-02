@@ -9,11 +9,14 @@ grafene is a small Prometheus dashboard, all in Rust: axum on the server, Leptos
 - Code files are English only: names, comments, doc comments, test names and log output.
   This covers Rust, WGSL, JavaScript, HTML, CSS, TOML, the Dockerfile and scripts.
 - Exception: text shown to the user in the web interface stays German. This includes the messages of
-  `EditError` and `PrometheusError` and the config errors from `boards`, which the browser displays.
+  `EditError`, `PrometheusError`, `NotFinite` and `web/src/error.rs` and the config errors from `boards`, which the
+  browser displays.
 - Write a comment only when the code cannot be understood correctly without it. Never explain what the code
   already shows; prefer a better name or type.
 - Never use a comment to justify a quick fix or workaround, because it invites copying. Solve the problem
   properly, or raise it with the user instead of leaving it in the code.
+- Errors are always strongly typed: an enum or struct of their own, never `String`, `&str` or `Box<dyn Error>`.
+  If the web interface can show an error, derive it with `thiserror`.
 - `README.md` and commit messages are German.
 
 ## Commands

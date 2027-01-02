@@ -1,7 +1,7 @@
 mod finite;
 pub mod format;
 
-pub use finite::Finite;
+pub use finite::{Finite, NotFinite};
 
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

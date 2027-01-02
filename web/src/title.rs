@@ -1,12 +1,13 @@
 use crate::{
     View,
+    error::RequestError,
     icons::{CHECK, CROSS, icon},
     plot::Position,
 };
 use gloo_net::http::Request;
 use grafene_shared::{Board, BoardInfo, Rename, Row, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
-use std::{borrow::Cow, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 pub struct Page {
@@ -18,11 +19,7 @@ pub struct Page {
 
 impl Page {
     /// `refresh` also discards a running request with the old state
-    pub async fn save(
-        self,
-        url: &str,
-        change: &impl serde::Serialize,
-    ) -> Result<(), Cow<'static, str>> {
+    pub async fn save(self, url: &str, change: &impl serde::Serialize) -> Result<(), RequestError> {
         let result = match Request::put(url).json(change) {
             Ok(request) => request.send().await,
             Err(e) => Err(e),
@@ -31,14 +28,14 @@ impl Page {
             Ok(r) if r.status() == 204 => Ok(()),
             Ok(r) if r.status() == 401 => {
                 self.view.set(View::Login);
-                Err("Bitte neu anmelden".into())
+                Err(RequestError::LoggedOut)
             }
             Ok(r) if matches!(r.status(), 403 | 409 | 422 | 500) => Err(r
                 .text()
                 .await
-                .map_or("Nicht gespeichert".into(), Cow::Owned)),
-            Ok(r) => Err(format!("Server antwortet mit Fehler {}", r.status()).into()),
-            Err(_) => Err("Server nicht erreichbar".into()),
+                .map_or(RequestError::NotSaved, RequestError::Rejected)),
+            Ok(r) => Err(RequestError::Status(r.status())),
+            Err(_) => Err(RequestError::Unreachable),
         }
     }
 
@@ -126,7 +123,7 @@ pub fn Title(
     });
     // The name that editing started with
     let editing = RwSignal::new(None::<String>);
-    let error = RwSignal::new(None::<Cow<'static, str>>);
+    let error = RwSignal::new(None::<RequestError>);
     let busy = RwSignal::new(false);
     let input = NodeRef::<html::Input>::new();
     Effect::new(move || {
@@ -178,7 +175,7 @@ pub fn Title(
                 <input node_ref=input value=old maxlength="100" required aria-label="Neuer Name" />
                 <button disabled=move || busy.get() title="Speichern" aria-label="Speichern">{icon(CHECK)}</button>
                 <button type="button" title="Abbrechen" aria-label="Abbrechen" on:click=move |_| close()>{icon(CROSS)}</button>
-                {move || error.get().map(|e| view! { <div role="alert">{e}</div> })}
+                {move || error.get().map(|e| view! { <div role="alert">{e.to_string()}</div> })}
             </form>
         }
         .into_any(),

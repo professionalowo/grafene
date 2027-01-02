@@ -1,18 +1,19 @@
 use crate::{
     chart::swatch,
+    error::RequestError,
     flag,
     icons::{DROP, icon},
     title::Page,
 };
 use grafene_shared::{Color, ColorChoice, Panel, Recolor};
 use leptos::{prelude::*, task::spawn_local};
-use std::{borrow::Cow, sync::Arc};
+use std::sync::Arc;
 
 #[component]
 pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) -> impl IntoView {
     let editable = page.editable();
     let open = RwSignal::new(false);
-    let error = RwSignal::new(None::<Cow<'static, str>>);
+    let error = RwSignal::new(None::<RequestError>);
     let pick = move |query: usize, series: Arc<str>, color: ColorChoice| {
         let uid = page.uid().get_untracked();
         let title = panel.with_untracked(|p| p.title.clone());
@@ -87,7 +88,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
                 {by_container.then(|| view! {
                     <p>"Gilt in allen Container-Diagrammen. Ist die Farbe vergeben, wird getauscht."</p>
                 })}
-                {move || error.get().map(|e| view! { <p role="alert">{e}</p> })}
+                {move || error.get().map(|e| view! { <p role="alert">{e.to_string()}</p> })}
             </div>
         }
     };
