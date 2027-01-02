@@ -53,6 +53,8 @@ pub enum PanelError {
     MisplacedQueryField,
     #[error("color und colors gehen nur bei chart und stat, und nicht mit by_container")]
     Colors,
+    #[error("texts geht nur bei state")]
+    Texts,
     #[error("warn und critical muessen normale Zahlen sein")]
     NonFiniteLimit,
     #[error("warn/critical und warn_below/critical_below nicht mischen")]

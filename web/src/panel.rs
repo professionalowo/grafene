@@ -155,22 +155,19 @@ fn stat(p: &Panel) -> impl IntoView + use<> {
 }
 
 fn state(p: &Panel) -> impl IntoView + use<> {
-    let look = |value: f64| {
-        if value == 1.0 {
-            (Level::Good, "OK")
-        } else {
-            (Level::Critical, "AUS")
-        }
-    };
     if let [Reading { name, value }] = &*p.data.now
         && name.is_empty()
     {
-        let (level, text) = look(*value);
-        return mark("value level single", level, text).into_any();
+        let (level, text) = p.state(*value);
+        return mark("value level single", level, text.to_owned()).into_any();
     }
     let items = p.data.now.iter().map(|Reading { name, value }| {
-        let (level, text) = look(*value);
-        mark("level", level, view! { {name.clone()}<b>{text}</b> })
+        let (level, text) = p.state(*value);
+        mark(
+            "level",
+            level,
+            view! { {name.clone()}<b>{text.to_owned()}</b> },
+        )
     });
     view! { <div class="states">{items.collect_view()}</div> }.into_any()
 }

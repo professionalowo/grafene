@@ -105,6 +105,7 @@ pub struct Panel {
     pub stacked: bool,
     #[serde(default)]
     pub by_container: bool,
+    texts: Option<[Arc<str>; 2]>,
     /// By series name, for queries that return several series
     #[serde(default)]
     pub colors: HashMap<Box<str>, Color>,
@@ -147,6 +148,7 @@ impl Panel {
             steps: self.steps(),
             stacked: self.stacked,
             by_container: self.by_container,
+            texts: self.texts.clone(),
             data,
         }
     }
@@ -199,6 +201,9 @@ impl Panel {
         }
         self.check_colors()?;
         self.check_limits()?;
+        if self.texts.is_some() && self.kind != Kind::State {
+            return Err(PanelError::Texts);
+        }
         let Size { width, height } = self.size();
         if !(1..=24).contains(&width) || !(1..=40).contains(&height) {
             return Err(PanelError::Size);
@@ -344,6 +349,7 @@ mod tests {
                 "query = 'x'\ncolor = 'red'\nby_container = true",
                 "gehen nur bei",
             ),
+            ("query = 'x'\ntexts = ['Nein', 'Ja']", "nur bei state"),
             ("query = 'x'\nfarbe = 'rot'", "farbe"),
             ("query = 'x'\nunit = 'liter'", "liter"),
         ] {

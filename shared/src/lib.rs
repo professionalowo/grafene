@@ -175,6 +175,8 @@ pub struct Panel {
     pub steps: Box<[Step]>,
     pub stacked: bool,
     pub by_container: bool,
+    /// What `Kind::State` shows for 0 and 1
+    pub texts: Option<[Arc<str>; 2]>,
     pub data: Data,
 }
 
@@ -184,6 +186,19 @@ impl Panel {
         let hit = self.steps.iter().rev().find(|step| value >= step.from);
         Some(hit.unwrap_or(first).level)
     }
+
+    /// Without limits, 1 is good and everything else critical
+    pub fn state(&self, value: f64) -> (Level, &str) {
+        let on = value == 1.0;
+        let level = self
+            .level(value)
+            .unwrap_or(if on { Level::Good } else { Level::Critical });
+        let [off_text, on_text] = match &self.texts {
+            Some([off, on]) => [&**off, &**on],
+            None => ["AUS", "OK"],
+        };
+        (level, if on { on_text } else { off_text })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -191,7 +206,7 @@ impl Panel {
 pub enum Kind {
     #[default]
     Stat,
-    /// Like `Stat`, but shows up or down instead of the number
+    /// Like `Stat`, but shows a text for 0 or 1 instead of the number
     State,
     Gauge,
     Bars,
@@ -295,6 +310,23 @@ mod tests {
         assert_eq!(p.level(70.0), Some(Level::Warn));
         assert_eq!(p.level(95.0), Some(Level::Critical));
         assert_eq!(Panel::default().level(1.0), None);
+    }
+
+    #[test]
+    fn states() {
+        let p = Panel::default();
+        assert_eq!(p.state(1.0), (Level::Good, "OK"));
+        assert_eq!(p.state(0.0), (Level::Critical, "AUS"));
+        let p = Panel {
+            steps: Box::from([
+                Step::new(f64::MIN, Level::Good),
+                Step::new(1.0, Level::Warn),
+            ]),
+            texts: Some(["Nein".into(), "Ja".into()]),
+            ..Default::default()
+        };
+        assert_eq!(p.state(0.0), (Level::Good, "Nein"));
+        assert_eq!(p.state(1.0), (Level::Warn, "Ja"));
     }
 
     #[test]

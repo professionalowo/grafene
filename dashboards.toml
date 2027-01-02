@@ -2,7 +2,7 @@
 # New dashboards appear in the navigation after reloading the page.
 #
 # Panel fields:
-#   type       stat (number), state (up/down for 1/0), gauge, bars, chart (over time)
+#   type       stat (number), state (text for 1/0), gauge, bars, chart (over time)
 #   title      heading, can also be changed in the UI with a right click
 #   desc       explanation behind the info icon (optional)
 #   query      PromQL. $rate = matching time window for rate(), $containers = the list below as a regex
@@ -18,6 +18,8 @@
 #   min, max   limits of the scale (optional)
 #   warn, critical               yellow or red from this value on (optional)
 #   warn_below, critical_below   yellow or red below this value (optional)
+#   texts      for state: text for 0 and 1, e.g. ["Nein", "Ja"], otherwise AUS and OK. 1 is green and
+#              0 red, unless warn/critical or warn_below/critical_below say otherwise
 #   w, h       width (1-24) and height (1-40), otherwise the default size of the type
 #   stacked    stack the series
 #   by_container   fixed color for the first 8 containers in the list, all others are added up as "Übrige"
