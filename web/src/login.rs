@@ -43,7 +43,7 @@ pub fn LoginForm(done: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoVie
                 </span>
             </label>
             {move || error.get().map(|e| view! { <div role="alert">{e}</div> })}
-            <button class="primary" disabled=move || busy.get()>"Anmelden"</button>
+            <button class="primary" disabled=move || busy.get()>"Anmelden" <span aria-hidden="true">"->"</span></button>
         </form>
     }
 }

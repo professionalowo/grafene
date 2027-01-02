@@ -81,8 +81,9 @@ panels must read their data through signals. When time moves on, `plot/motion.rs
 fall from the last known value. Each point carries both heights and the renderers mix them by `progress`. Bars and gauges
 use the CSS variable `--glide`, which has the same duration and curve.
 
-**Font.** `web/static/geist-mono.woff2` is Geist Mono reduced to Latin characters and the weights 400 to 700. Symbols
-are SVG outlines in `web/src/icons.rs`, because the font does not contain them.
+**Font.** `web/static/geist-mono.woff2` is Geist Mono reduced to Latin characters, its ligatures (`->`, `>=`, ...) and
+the weights 400 to 700. Symbols are SVG outlines in `web/src/icons.rs`, because the font does not contain them.
+The original gives every ligature the width of one character, so the reduced copy widens them to cover all of theirs.
 
 **Colors** are slots, not values: `Color` maps to `--c0` to `--c8` in `web/static/style.css`, which defines them
 for light and dark. The variant order in `shared` is that slot number.
