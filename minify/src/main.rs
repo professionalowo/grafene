@@ -1,83 +1,33 @@
-use std::{
-    env, fs, io,
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
+use std::{env, error::Error, fs, path::Path};
 
-use lightningcss::{
-    error::{Error as CssError, MinifyErrorKind, PrinterErrorKind},
-    stylesheet::{MinifyOptions, ParserOptions, PrinterOptions, StyleSheet},
-};
+use lightningcss::stylesheet::{MinifyOptions, ParserOptions, PrinterOptions, StyleSheet};
 use oxc::{
     allocator::Allocator,
     codegen::{Codegen, CodegenOptions},
-    diagnostics::OxcDiagnostic,
     minifier::{CompressOptions, MangleOptions, Minifier, MinifierOptions},
     parser::Parser,
     span::SourceType,
 };
-use thiserror::Error;
 
-#[derive(Debug, Error)]
-enum MinifyError {
-    #[error("usage: grafene-minify <directory>")]
-    MissingDirectory,
-    #[error("{}: {source}", path.display())]
-    Directory { path: PathBuf, source: io::Error },
-    #[error("{}: {source}", path.display())]
-    File { path: PathBuf, source: FileError },
-}
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-#[derive(Debug, Error)]
-enum FileError {
-    #[error(transparent)]
-    Io(#[from] io::Error),
-    #[error(transparent)]
-    Js(#[from] OxcDiagnostic),
-    /// Only the message, because the original error borrows from the source
-    #[error("{0}")]
-    CssSyntax(String),
-    #[error(transparent)]
-    CssMinify(#[from] CssError<MinifyErrorKind>),
-    #[error(transparent)]
-    CssPrint(#[from] CssError<PrinterErrorKind>),
-}
-
-fn main() -> ExitCode {
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn run() -> Result<(), MinifyError> {
-    let dir = env::args_os().nth(1).ok_or(MinifyError::MissingDirectory)?;
-    let dir = PathBuf::from(dir);
-    let unreadable = |source| MinifyError::Directory {
-        path: dir.clone(),
-        source,
-    };
-    for entry in fs::read_dir(&dir).map_err(unreadable)? {
-        let path = entry.map_err(unreadable)?.path();
+fn main() -> Result<()> {
+    let dir = env::args_os()
+        .nth(1)
+        .ok_or("usage: grafene-minify <directory>")?;
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
         let minify = match path.extension().and_then(|e| e.to_str()) {
             Some("js") => js,
             Some("css") => css,
             _ => continue,
         };
-        if let Err(source) = minify_file(&path, minify) {
-            return Err(MinifyError::File { path, source });
-        }
+        minify_file(&path, minify).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(())
 }
 
-fn minify_file(
-    path: &Path,
-    minify: fn(&str) -> Result<String, FileError>,
-) -> Result<(), FileError> {
+fn minify_file(path: &Path, minify: fn(&str) -> Result<String>) -> Result<()> {
     let source = fs::read_to_string(path)?;
     let minified = minify(&source)?;
     println!(
@@ -89,11 +39,11 @@ fn minify_file(
     Ok(fs::write(path, minified)?)
 }
 
-fn js(source: &str) -> Result<String, FileError> {
+fn js(source: &str) -> Result<String> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::unambiguous()).parse();
     if let Some(error) = parsed.diagnostics.first() {
-        return Err(error.clone().into());
+        return Err(error.to_string().into());
     }
     let mut program = parsed.program;
     let options = MinifierOptions {
@@ -109,10 +59,12 @@ fn js(source: &str) -> Result<String, FileError> {
         .code)
 }
 
-fn css(source: &str) -> Result<String, FileError> {
-    let mut sheet = StyleSheet::parse(source, ParserOptions::default())
-        .map_err(|e| FileError::CssSyntax(e.to_string()))?;
-    sheet.minify(MinifyOptions::default())?;
+fn css(source: &str) -> Result<String> {
+    let mut sheet =
+        StyleSheet::parse(source, ParserOptions::default()).map_err(|e| e.to_string())?;
+    sheet
+        .minify(MinifyOptions::default())
+        .map_err(|e| e.to_string())?;
     let options = PrinterOptions {
         minify: true,
         ..PrinterOptions::default()

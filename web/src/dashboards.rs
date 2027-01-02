@@ -3,9 +3,10 @@ use crate::{
     error::RequestError,
     flag, get,
     header::Header,
+    page::Page,
     panel::PanelView,
     settings::Setting,
-    title::{Heading, Page, Title},
+    title::{Heading, Title},
 };
 use futures_channel::oneshot;
 use grafene_shared::{Board, BoardInfo, Data, Target};

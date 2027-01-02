@@ -2,9 +2,10 @@ use crate::{
     View,
     error::RequestError,
     icons::{CLOCK, LOGOUT, REFRESH, icon},
+    page::Page,
     settings::{Select, Setting},
     theme::ThemeSwitch,
-    title::{Heading, Page, Title},
+    title::{Heading, Title},
 };
 use gloo_net::http::Request;
 use grafene_shared::Target;

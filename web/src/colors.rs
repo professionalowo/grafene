@@ -3,7 +3,7 @@ use crate::{
     error::RequestError,
     flag,
     icons::{DROP, icon},
-    title::Page,
+    page::Page,
 };
 use grafene_shared::{Color, ColorChoice, Panel, Recolor};
 use leptos::{prelude::*, task::spawn_local};

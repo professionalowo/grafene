@@ -6,6 +6,7 @@ mod error;
 mod header;
 mod icons;
 mod login;
+mod page;
 mod panel;
 mod plot;
 mod settings;

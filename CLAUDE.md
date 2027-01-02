@@ -76,10 +76,10 @@ Sessions live in memory only.
 The local development build stays unminified.
 
 **Drawing.** `web/src/plot` draws curves with WebGPU and falls back to SVG if it is unavailable or the device is
-lost. `plot/mod.rs` alone decides which; `webgpu.rs` and `svg.rs` only share `geometry.rs`. Both must produce the
-same picture. Axes, legend and tooltip are HTML in `chart.rs`. With WebGPU each
+lost. `plot/mod.rs` alone decides which; `plot/webgpu` and `svg.rs` only share `geometry.rs` and `motion.rs`. Both must
+produce the same picture. Axes, legend and tooltip are HTML in `web/src/chart`. With WebGPU each
 curve is one triangle over the whole canvas, and the shader finds the points near each pixel itself. The structs in
-`webgpu.rs` and `plot.wgsl` must match. A test checks that and validates the shader with naga.
+`webgpu/scene.rs` and `webgpu/plot.wgsl` must match. A test checks that and validates the shader with naga.
 
 **Motion.** A refresh keeps the elements, the canvas and the GPU buffers of a panel and only replaces the values, so
 panels must read their data through signals. When time moves on, `plot/motion.rs` lets the new points of a curve rise or

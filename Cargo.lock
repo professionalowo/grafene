@@ -951,7 +951,6 @@ version = "0.1.0"
 dependencies = [
  "lightningcss",
  "oxc",
- "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -960,7 +959,6 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -979,7 +977,6 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec 1.16.7",
- "thiserror 2.0.27",
  "wasm-bindgen",
  "web-sys",
  "wgpu",

@@ -8,6 +8,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-thiserror.workspace = true
 lightningcss = { version = "=1.0.0-alpha.72", default-features = false }
 oxc = { version = "0.165", features = ["codegen", "minifier"] }
