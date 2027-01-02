@@ -29,18 +29,20 @@ pub fn Header(
     view! {
         <header>
             <Navigation page selected />
-            <div class="choice">
-                {icon(CLOCK)}
-                <Select setting=range title="Zeitraum" label="Zeitraum" />
+            <div class="tools">
+                <div class="choice">
+                    {icon(CLOCK)}
+                    <Select setting=range title="Zeitraum" label="Zeitraum" />
+                </div>
+                <div class="choice">
+                    <button title="Jetzt aktualisieren" aria-label="Jetzt aktualisieren" on:click=move |_| page.refresh.run(())>
+                        {icon(REFRESH)}
+                    </button>
+                    <Select setting=interval title="Automatisch aktualisieren" label="Aktualisierung" />
+                </div>
+                <ThemeSwitch />
+                <button class="logout" title="Abmelden" aria-label="Abmelden" on:click=logout>{icon(LOGOUT)}</button>
             </div>
-            <div class="choice">
-                <button title="Jetzt aktualisieren" aria-label="Jetzt aktualisieren" on:click=move |_| page.refresh.run(())>
-                    {icon(REFRESH)}
-                </button>
-                <Select setting=interval title="Automatisch aktualisieren" label="Aktualisierung" />
-            </div>
-            <ThemeSwitch />
-            <button class="logout" title="Abmelden" aria-label="Abmelden" on:click=logout>{icon(LOGOUT)}</button>
         </header>
     }
 }

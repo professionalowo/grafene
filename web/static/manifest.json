@@ -3,6 +3,6 @@
   "lang": "de",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f9f9f9",
+  "background_color": "#ffffff",
   "icons": [{ "src": "/icon-512.webp", "sizes": "512x512", "type": "image/webp", "purpose": "any maskable" }]
 }

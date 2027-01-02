@@ -24,9 +24,9 @@ pub fn watch_theme() -> Dark {
         }
     };
     let dark = RwSignal::new(is_dark());
-    // Same colors as `--surface` in style.css
+    // Same colors as `--page` in style.css
     Effect::new(move || {
-        let color = if dark.get() { "#191919" } else { "#fff" };
+        let color = if dark.get() { "#0a0a0a" } else { "#fff" };
         if let Ok(Some(meta)) = document().query_selector("meta[name=theme-color]") {
             let _ = meta.set_attribute("content", color);
         }
