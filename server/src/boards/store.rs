@@ -1,11 +1,10 @@
 use super::{
-    BUILT_IN, Boards, EditError,
+    BUILT_IN, Boards, EditError, OpenError,
     edit::{set_color, set_title},
     parse,
 };
 use grafene_shared::{Recolor, Rename};
 use std::{
-    borrow::Cow,
     io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
@@ -103,18 +102,21 @@ impl State {
 }
 
 impl Store {
-    pub fn open(path: Option<PathBuf>) -> Result<Self, String> {
+    pub fn open(path: Option<PathBuf>) -> Result<Self, OpenError> {
         let stamp = path.as_deref().and_then(|p| Stamp::of(p).ok());
-        let text = match &path {
-            Some(p) => std::fs::read_to_string(p)
-                .map_err(|e| format!("{}: {e}", p.display()))?
-                .into(),
-            None => Cow::Borrowed(BUILT_IN),
+        let boards = match &path {
+            Some(path) => {
+                let text = std::fs::read_to_string(path).map_err(|source| OpenError::Read {
+                    path: path.clone(),
+                    source,
+                })?;
+                parse(&text).map_err(|source| OpenError::Invalid {
+                    path: path.clone(),
+                    source: source.into(),
+                })?
+            }
+            None => parse(BUILT_IN).map_err(OpenError::BuiltIn)?,
         };
-        let boards = parse(&text).map_err(|e| match &path {
-            Some(p) => format!("{}: {e}", p.display()),
-            None => e.to_string(),
-        })?;
         Ok(Self {
             path,
             state: Mutex::new(State {

@@ -1,4 +1,4 @@
-use std::{io, sync::Arc};
+use std::{io, path::PathBuf, sync::Arc};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -20,15 +20,35 @@ pub enum EditError {
     InvalidResult(#[source] ParseError),
     /// The file was already invalid before the edit
     #[error("dashboards.toml ist fehlerhaft: {0}")]
-    Broken(String),
+    Broken(#[source] ParseError),
     #[error("dashboards.toml lässt sich nicht speichern: {0}")]
     Storage(#[source] io::Error),
 }
+
+/// The dashboards cannot be used at startup
+#[derive(Debug, Error)]
+pub enum OpenError {
+    #[error("{}: {source}", path.display())]
+    Read { path: PathBuf, source: io::Error },
+    #[error("{}: {source}", path.display())]
+    Invalid {
+        path: PathBuf,
+        source: Box<ParseError>,
+    },
+    #[error("built-in dashboards: {0}")]
+    BuiltIn(#[source] ParseError),
+}
+
+#[derive(Debug, Error)]
+#[error("\"{0}\" ist kein gueltiger Containername")]
+pub struct InvalidContainerName(pub(super) Box<str>);
 
 #[derive(Debug, Error)]
 pub enum ParseError {
     #[error(transparent)]
     Toml(#[from] toml::de::Error),
+    #[error(transparent)]
+    Document(#[from] toml_edit::TomlError),
     #[error("kein Dashboard angelegt")]
     NoDashboards,
     #[error("uid \"{0}\": nur a-z, 0-9, - und _ erlaubt")]

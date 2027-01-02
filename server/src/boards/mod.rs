@@ -3,10 +3,10 @@ mod error;
 mod raw;
 mod store;
 
-pub use error::EditError;
+pub use error::{EditError, OpenError};
 pub use store::Store;
 
-use error::ParseError;
+use error::{InvalidContainerName, ParseError};
 use grafene_shared::{self as shared, Color, Data};
 use raw::RawBoards;
 use serde::Deserialize;
@@ -37,12 +37,12 @@ impl Boards {
 pub struct Container(Box<str>);
 
 impl TryFrom<Box<str>> for Container {
-    type Error = String;
+    type Error = InvalidContainerName;
 
-    fn try_from(name: Box<str>) -> Result<Self, String> {
+    fn try_from(name: Box<str>) -> Result<Self, Self::Error> {
         let allowed = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
         if name.is_empty() || !name.bytes().all(allowed) {
-            return Err(format!("\"{name}\" ist kein gueltiger Containername"));
+            return Err(InvalidContainerName(name));
         }
         Ok(Self(name))
     }
