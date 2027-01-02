@@ -31,7 +31,7 @@ pub struct Login {
 pub struct BoardInfo {
     pub uid: Arc<str>,
     pub title: Arc<str>,
-    /// The layout, all panels are still without data
+    /// The layout, the data of all panels is `Pending`
     pub rows: Box<[Row]>,
 }
 
@@ -175,7 +175,7 @@ pub struct Panel {
     pub min: Option<f64>,
     pub max: Option<f64>,
     /// Ascending, empty means no rating
-    pub steps: Box<[Step]>,
+    pub steps: Arc<[Step]>,
     pub stacked: bool,
     pub by_container: bool,
     /// What `Kind::State` shows for 0 and 1
@@ -257,10 +257,34 @@ pub struct Reading {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Data {
-    pub now: Box<[Reading]>,
-    pub series: Vec<Series>,
-    pub error: Option<String>,
+#[serde(rename_all = "snake_case")]
+pub enum Data {
+    /// Only the layout is known, the values are on their way
+    #[default]
+    Pending,
+    Failed(String),
+    Ready {
+        now: Box<[Reading]>,
+        series: Vec<Series>,
+    },
+}
+
+impl Data {
+    /// Empty unless the data is `Ready`
+    pub fn now(&self) -> &[Reading] {
+        match self {
+            Self::Ready { now, .. } => now,
+            Self::Pending | Self::Failed(_) => &[],
+        }
+    }
+
+    /// Empty unless the data is `Ready`
+    pub fn series(&self) -> &[Series] {
+        match self {
+            Self::Ready { series, .. } => series,
+            Self::Pending | Self::Failed(_) => &[],
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -287,7 +311,7 @@ mod tests {
     #[test]
     fn levels() {
         let p = Panel {
-            steps: Box::from([
+            steps: Arc::from([
                 Step::new(f64::MIN, Level::Good),
                 Step::new(70.0, Level::Warn),
                 Step::new(90.0, Level::Critical),
@@ -306,7 +330,7 @@ mod tests {
         assert_eq!(p.state(1.0), (Level::Good, "OK"));
         assert_eq!(p.state(0.0), (Level::Critical, "AUS"));
         let p = Panel {
-            steps: Box::from([
+            steps: Arc::from([
                 Step::new(f64::MIN, Level::Good),
                 Step::new(1.0, Level::Warn),
             ]),

@@ -12,8 +12,6 @@ use std::{borrow::Cow, sync::Arc};
 pub struct Page {
     pub boards: RwSignal<Vec<BoardInfo>>,
     pub board: RwSignal<Option<Board>>,
-    /// The board shows only its layout, the first values are on their way
-    pub loading: Memo<bool>,
     pub refresh: Callback<()>,
     pub view: RwSignal<View>,
 }

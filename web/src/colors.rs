@@ -35,7 +35,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
     // Only names and colors, so new values do not rebuild the open menu
     let series = Memo::new(move |_| {
         panel.with(|p| {
-            let all = p.data.series.iter();
+            let all = p.data.series().iter();
             // "Übrige" is a sum and stays gray
             all.filter(|s| !p.by_container || s.color != Color::Gray)
                 .map(|s| (s.query, s.name.clone(), s.color, s.fixed))

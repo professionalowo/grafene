@@ -70,11 +70,8 @@ impl Prometheus {
         let data = timeout_at(scope.deadline, self.data(def, scope)).await;
         let data = data.unwrap_or(Err(PrometheusError::Timeout));
         let data = data.unwrap_or_else(|error| {
-            eprintln!("Panel \"{}\": {error}", def.title);
-            Data {
-                error: Some(error.to_string()),
-                ..Data::default()
-            }
+            eprintln!("Panel \"{}\": {error}", def.layout.title);
+            Data::Failed(error.to_string())
         });
         def.with_data(data)
     }
@@ -86,18 +83,17 @@ impl Prometheus {
             now.extend(answer.now);
             series.extend(answer.series);
         }
-        if def.kind == Kind::State {
+        if def.layout.kind == Kind::State {
             now.sort_by(|a, b| a.name.cmp(&b.name));
         }
-        if def.by_container {
+        if def.layout.by_container {
             series = fold_containers(series, scope.containers, scope.grid.len);
         } else {
             assign_colors(&mut series);
         }
-        Ok(Data {
+        Ok(Data::Ready {
             now: now.into(),
             series,
-            error: None,
         })
     }
 
@@ -116,13 +112,13 @@ impl Prometheus {
             Cow::Borrowed(&*query.query)
         };
         let instant = async {
-            match def.kind {
+            match def.layout.kind {
                 Kind::Chart => Ok(vec![]),
                 _ => self.instant(&text, &query.legend, now).await,
             }
         };
         let range = async {
-            match def.kind {
+            match def.layout.kind {
                 Kind::Chart | Kind::Stat => self.range(&text, &query.legend, grid).await,
                 _ => Ok(vec![]),
             }
@@ -165,6 +161,6 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
         let timeout = PrometheusError::Timeout.to_string();
         let mut panels = rows.iter().flat_map(|row| &row.panels);
-        assert!(panels.all(|panel| panel.data.error.as_ref() == Some(&timeout)));
+        assert!(panels.all(|panel| panel.data == Data::Failed(timeout.clone())));
     }
 }

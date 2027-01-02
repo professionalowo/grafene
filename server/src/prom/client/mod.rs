@@ -5,8 +5,12 @@ use super::{
     error::PrometheusError,
 };
 use grafene_shared::{Grid, Reading, Series};
-use params::{Endpoints, InstantParams, Params, RangeParams};
-use serde::de::{DeserializeSeed, Error};
+use params::{Endpoints, InstantParams, RangeParams};
+use reqwest::Url;
+use serde::{
+    Serialize,
+    de::{DeserializeSeed, Error},
+};
 use std::{str, time::Duration};
 use tokio::sync::Semaphore;
 
@@ -35,32 +39,33 @@ impl Prometheus {
         })
     }
 
-    async fn get<T, P: Params>(
+    async fn get<T>(
         &self,
-        params: &P,
+        endpoint: &Url,
+        params: &impl Serialize,
         read: impl for<'de> DeserializeSeed<'de, Value = Option<T>> + Copy,
     ) -> Result<Vec<T>, PrometheusError> {
         let mut pause = FIRST_PAUSE;
         for _ in 1..ATTEMPTS {
-            match self.try_get(params, read).await {
+            match self.try_get(endpoint, params, read).await {
                 Err(PrometheusError::Unreachable) => tokio::time::sleep(pause).await,
                 result => return result,
             }
             pause *= 2;
         }
-        self.try_get(params, read).await
+        self.try_get(endpoint, params, read).await
     }
 
     /// Holds a slot for one attempt only, not during the pauses in between
-    async fn try_get<T, P: Params>(
+    async fn try_get<T>(
         &self,
-        params: &P,
+        endpoint: &Url,
+        params: &impl Serialize,
         read: impl for<'de> DeserializeSeed<'de, Value = Option<T>> + Copy,
     ) -> Result<Vec<T>, PrometheusError> {
         // Only fails if the semaphore is closed, which never happens
         let _slot = self.slots.acquire().await;
-        let endpoint = P::endpoint(&self.endpoints).clone();
-        let request = self.http.get(endpoint).query(params);
+        let request = self.http.get(endpoint.clone()).query(params);
         let unreachable = |e: reqwest::Error| {
             eprintln!("Prometheus: {e:?}");
             // Another attempt would wait just as long
@@ -101,7 +106,8 @@ impl Prometheus {
         now: i64,
     ) -> Result<Vec<Reading>, PrometheusError> {
         let params = InstantParams { query, time: now };
-        self.get(&params, ReadReading { legend }).await
+        self.get(&self.endpoints.query, &params, ReadReading { legend })
+            .await
     }
 
     pub(super) async fn range(
@@ -116,7 +122,12 @@ impl Prometheus {
             end: grid.end(),
             step: grid.step,
         };
-        self.get(&params, ReadSeries { legend, grid }).await
+        self.get(
+            &self.endpoints.query_range,
+            &params,
+            ReadSeries { legend, grid },
+        )
+        .await
     }
 }
 
@@ -164,9 +175,8 @@ mod tests {
     fn checks_address() {
         for url in ["http://prometheus:9090", "https://example.org/prometheus/"] {
             let prometheus = Prometheus::new(url).unwrap();
-            let query = InstantParams::endpoint(&prometheus.endpoints);
             let expected = format!("{}/api/v1/query", url.trim_end_matches('/'));
-            assert_eq!(query.as_str(), expected);
+            assert_eq!(prometheus.endpoints.query.as_str(), expected);
         }
         for url in ["", "prometheus", "prometheus:9090"] {
             assert!(Prometheus::new(url).is_err(), "{url}");

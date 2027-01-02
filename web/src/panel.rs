@@ -4,7 +4,7 @@ use crate::{
     icons::{CHECK, CROSS, EXCLAMATION, INFO, icon},
     title::{Heading, Page, Title},
 };
-use grafene_shared::{Kind, Level, Panel, Reading, Target, format::format};
+use grafene_shared::{Data, Kind, Level, Panel, Reading, Target, format::format};
 use leptos::{ev, html, prelude::*};
 use std::sync::Arc;
 use wasm_bindgen::JsCast;
@@ -87,20 +87,18 @@ enum Content {
 }
 
 impl Content {
-    fn of(panel: &Panel, loading: bool, table: bool) -> Self {
-        let data = &panel.data;
-        if loading {
-            return Self::Loading;
-        }
-        if let Some(error) = &data.error {
-            return Self::Error(error.clone());
-        }
+    fn of(panel: &Panel, table: bool) -> Self {
+        let (now, series) = match &panel.data {
+            Data::Pending => return Self::Loading,
+            Data::Failed(error) => return Self::Error(error.clone()),
+            Data::Ready { now, series } => (now, series),
+        };
         let chart = panel.kind == Kind::Chart;
         let empty = if chart {
-            let mut points = data.series.iter().flat_map(|s| &s.points);
+            let mut points = series.iter().flat_map(|s| &s.points);
             points.all(Option::is_none)
         } else {
-            data.now.is_empty()
+            now.is_empty()
         };
         match (empty, chart, table) {
             (true, ..) => Self::Empty,
@@ -139,8 +137,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     let (is_chart, is_stat) = (head.kind == Kind::Chart, head.kind == Kind::Stat);
     let note = Memo::new(move |_| panel.with(|p| Note::of(p)));
     // Changes only when something else is shown, so new values keep the elements
-    let content =
-        Memo::new(move |_| panel.with(|p| Content::of(p, page.loading.get(), table.get())));
+    let content = Memo::new(move |_| panel.with(|p| Content::of(p, table.get())));
     let article = NodeRef::<html::Article>::new();
     if is_chart {
         // After a tap the values stay until the next tap elsewhere
@@ -205,7 +202,7 @@ fn skeleton(p: &Panel) -> impl IntoView + use<> {
 }
 
 fn values(p: &Panel) -> AnyView {
-    let first = p.data.now.first().map(|r| r.value);
+    let first = p.data.now().first().map(|r| r.value);
     match (p.kind, first) {
         (Kind::Stat, Some(value)) => stat(p, value).into_any(),
         (Kind::Gauge, Some(value)) => gauge(p, value).into_any(),
@@ -223,13 +220,13 @@ fn stat(p: &Panel, value: f64) -> impl IntoView + use<> {
 }
 
 fn state(p: &Panel) -> impl IntoView + use<> {
-    if let [Reading { name, value }] = &*p.data.now
+    if let [Reading { name, value }] = p.data.now()
         && name.is_empty()
     {
         let (level, text) = p.state(*value);
         return mark("value level single", level, text.to_owned()).into_any();
     }
-    let items = p.data.now.iter().map(|Reading { name, value }| {
+    let items = p.data.now().iter().map(|Reading { name, value }| {
         let (level, text) = p.state(*value);
         mark(
             "level",
@@ -259,9 +256,9 @@ fn gauge(p: &Panel, value: f64) -> impl IntoView + use<> {
 }
 
 fn bars(p: &Panel) -> impl IntoView + use<> {
-    let top = p.data.now.iter().map(|r| r.value).fold(0.0, f64::max);
+    let top = p.data.now().iter().map(|r| r.value).fold(0.0, f64::max);
     let max = p.max.unwrap_or(top);
-    let rows: Vec<_> = p.data.now.iter().map(|Reading { name, value }| {
+    let rows: Vec<_> = p.data.now().iter().map(|Reading { name, value }| {
         let share = if max > 0.0 { (value / max).clamp(0.0, 1.0) * 100.0 } else { 0.0 };
         view! {
             <div class="name">{name.clone()}</div>

@@ -178,7 +178,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("grafene-name-{}.toml", std::process::id()));
         std::fs::write(&path, BUILT_IN).unwrap();
         let store = Store::open(Some(path.clone())).unwrap();
-        let old = store.get().boards.list[0].rows[0].panels[1].title.clone();
+        let old = store.get().boards.list[0].rows[0].panels[1]
+            .layout
+            .title
+            .clone();
         let change = Rename {
             target: Target::Panel { row: 0, index: 1 },
             old: old.to_string(),
@@ -186,7 +189,7 @@ mod tests {
         };
         store.rename("uebersicht", &change).unwrap();
         let Current { boards, error } = store.get();
-        assert!(*boards.list[0].rows[0].panels[1].title == *"Renamed" && error.is_none());
+        assert!(*boards.list[0].rows[0].panels[1].layout.title == *"Renamed" && error.is_none());
         let saved = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
             saved.replacen("title = \"Renamed\"", &format!("title = \"{old}\""), 1),

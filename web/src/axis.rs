@@ -105,16 +105,16 @@ mod tests {
         });
         Panel {
             stacked,
-            data: Data {
+            data: Data::Ready {
+                now: Box::default(),
                 series: Vec::from(series),
-                ..Data::default()
             },
             ..Panel::default()
         }
     }
 
     fn all(panel: &Panel) -> Vec<&Series> {
-        panel.data.series.iter().collect()
+        panel.data.series().iter().collect()
     }
 
     #[test]

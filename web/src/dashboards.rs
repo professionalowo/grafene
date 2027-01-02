@@ -6,7 +6,7 @@ use crate::{
     title::{Heading, Page, Title},
 };
 use futures_channel::oneshot;
-use grafene_shared::{Board, BoardInfo, Target};
+use grafene_shared::{Board, BoardInfo, Data, Target};
 use leptos::{ev, prelude::*, task::spawn_local};
 use std::{borrow::Cow, sync::Arc, time::Duration};
 
@@ -22,6 +22,12 @@ fn hash() -> String {
 fn board_url(uid: &str, range: u32) -> String {
     let name = if uid.is_empty() { "" } else { "/" };
     format!("/api/board{name}{uid}?range={range}")
+}
+
+/// The board shows only its layout, the first values are on their way
+fn is_pending(board: &Board) -> bool {
+    let mut panels = board.rows.iter().flat_map(|row| &row.panels);
+    panels.any(|panel| panel.data == Data::Pending)
 }
 
 /// Requested together with the list of boards, before it is known whether the address names one of them
@@ -96,7 +102,7 @@ pub fn Dashboards(
     let range = Setting::range();
     let interval = Setting::interval();
     let board = RwSignal::new(None::<Board>);
-    let loading = RwSignal::new(true);
+    let loading = Memo::new(move |_| board.with(|b| b.as_ref().is_none_or(is_pending)));
     let stale = RwSignal::new(false);
     let error = RwSignal::new(None::<Cow<'static, str>>);
     // Counts requests, so a slow old response cannot overwrite a newer one
@@ -126,7 +132,6 @@ pub fn Dashboards(
             match result {
                 Ok(new) => {
                     board.set(Some(new));
-                    loading.set(false);
                     error.set(None);
                     stale.set(false);
                 }
@@ -153,7 +158,6 @@ pub fn Dashboards(
                     }
                 });
             });
-            loading.set(true);
             stale.set(false);
         }
         refresh.run(());
@@ -176,8 +180,6 @@ pub fn Dashboards(
     let page = Page {
         boards,
         board,
-        // Notifies only on changes, otherwise every refresh would rebuild all panels
-        loading: Memo::new(move |_| loading.get()),
         refresh,
         view,
     };

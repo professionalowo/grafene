@@ -154,13 +154,13 @@ impl Pointer {
 #[derive(PartialEq)]
 struct Shown {
     panel: Arc<Panel>,
-    /// Indices into `panel.data.series`
+    /// Indices into the series of the panel
     places: Box<[usize]>,
 }
 
 impl Shown {
     fn new(panel: Arc<Panel>, names: &[Arc<str>]) -> Self {
-        let all = panel.data.series.iter().enumerate();
+        let all = panel.data.series().iter().enumerate();
         let places = all
             .filter(|(_, s)| names.is_empty() || names.contains(&s.name))
             .map(|(place, _)| place)
@@ -169,7 +169,7 @@ impl Shown {
     }
 
     fn series(&self) -> SmallVec<[&Series; USUAL_SERIES]> {
-        let series = |place: &usize| &self.panel.data.series[*place];
+        let series = |place: &usize| &self.panel.data.series()[*place];
         self.places.iter().map(series).collect()
     }
 }
@@ -183,7 +183,7 @@ pub fn Chart(
     only: RwSignal<Vec<Arc<str>>>,
 ) -> impl IntoView {
     let names = Memo::new(move |_| -> Vec<Arc<str>> {
-        panel.with(|p| p.data.series.iter().map(|s| s.name.clone()).collect())
+        panel.with(|p| p.data.series().iter().map(|s| s.name.clone()).collect())
     });
     // A selected series can disappear from the data
     let shown = Memo::new(move |_| {
@@ -198,7 +198,7 @@ pub fn Chart(
     let selectable = Memo::new(move |_| names.with(|names| names.len() > 1));
     let legend = move || {
         let panel = panel.get();
-        let items = panel.data.series.iter().map(|s| {
+        let items = panel.data.series().iter().map(|s| {
             let current = s
                 .points
                 .iter()
@@ -414,11 +414,11 @@ fn spark_drawing(series: &Series, grid: Grid) -> Drawing {
 /// The first series of the panel, if it has one
 #[component]
 pub fn Sparkline(panel: Memo<Arc<Panel>>, grid: Memo<Grid>) -> impl IntoView {
-    let present = Memo::new(move |_| panel.with(|p| !p.data.series.is_empty()));
+    let present = Memo::new(move |_| panel.with(|p| !p.data.series().is_empty()));
     let drawing = Memo::new(move |_| {
         let empty = Series::default();
         let draw = |p: &Arc<Panel>| {
-            let series = p.data.series.first().unwrap_or(&empty);
+            let series = p.data.series().first().unwrap_or(&empty);
             spark_drawing(series, grid.get())
         };
         Arc::new(panel.with(draw))
@@ -432,7 +432,7 @@ pub fn Sparkline(panel: Memo<Arc<Panel>>, grid: Memo<Grid>) -> impl IntoView {
 
 #[component]
 pub fn Table(panel: Arc<Panel>, grid: Grid) -> impl IntoView {
-    let series = &panel.data.series;
+    let series = panel.data.series();
     let head = series
         .iter()
         .map(|s| view! { <th scope="col">{s.name.clone()}</th> })
@@ -455,7 +455,7 @@ pub fn Table(panel: Arc<Panel>, grid: Grid) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use grafene_shared::Finite;
+    use grafene_shared::{Data, Finite};
 
     const GRID: Grid = Grid {
         start: 0,
@@ -533,9 +533,13 @@ mod tests {
             name: name.into(),
             ..Series::default()
         };
-        let mut panel = Panel::default();
-        panel.data.series = vec![named("a"), named("b"), named("c")];
-        let panel = Arc::new(panel);
+        let panel = Arc::new(Panel {
+            data: Data::Ready {
+                now: Box::default(),
+                series: vec![named("a"), named("b"), named("c")],
+            },
+            ..Panel::default()
+        });
         let shown = |names: &[&str]| {
             let names: Vec<_> = names.iter().map(|n| (*n).into()).collect();
             let shown = Shown::new(panel.clone(), &names);

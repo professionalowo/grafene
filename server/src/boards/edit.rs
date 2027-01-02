@@ -81,12 +81,12 @@ pub(super) fn set_color(text: &str, uid: &str, change: &Recolor) -> Result<Strin
         .rows
         .get(change.row)
         .and_then(|r| r.panels.get(change.index))
-        .filter(|p| *p.title == *change.title)
+        .filter(|p| p.layout.title == change.title)
         .ok_or(EditError::Changed)?;
     let mut doc = parse_document(text)?;
-    if panel.by_container {
+    if panel.layout.by_container {
         swap_containers(&mut doc, &boards.containers, change)?;
-    } else if matches!(panel.kind, Kind::Chart | Kind::Stat) {
+    } else if matches!(panel.layout.kind, Kind::Chart | Kind::Stat) {
         let query = panel.queries.get(change.query).ok_or(EditError::Changed)?;
         let target = Target::Panel {
             row: change.row,
@@ -168,7 +168,7 @@ mod tests {
         };
         let new = set_title(text, "x", &change("P", " CPU \"new\" ")).unwrap();
         assert_eq!(
-            &*parse(&new).unwrap().list[0].rows[0].panels[0].title,
+            &*parse(&new).unwrap().list[0].rows[0].panels[0].layout.title,
             "CPU \"new\""
         );
         let changed: Vec<_> = text
