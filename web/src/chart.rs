@@ -7,7 +7,7 @@ use grafene_shared::{Color, Grid, Panel, Series, Size, format::format};
 use itertools::Itertools;
 use leptos::{ev, prelude::*};
 use smallvec::{SmallVec, smallvec};
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, slice, sync::Arc};
 use wasm_bindgen::JsCast;
 
 /// In seconds
@@ -21,9 +21,14 @@ fn x(i: usize, len: usize) -> f32 {
     i as f32 / (len.max(2) - 1) as f32
 }
 
+/// Indices at which at least one of the series has a value
+fn present(series: &[&Series], len: usize) -> Box<[usize]> {
+    let has_value = |i: &usize| series.iter().any(|s| s.value(*i).is_some());
+    (0..len).filter(has_value).collect()
+}
+
 fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64) -> Box<[Curve]> {
-    let any = |i: &usize| series.iter().any(|s| s.value(*i).is_some());
-    let shared: Option<Box<[usize]>> = stacked.then(|| (0..grid.len).filter(any).collect());
+    let shared = stacked.then(|| present(series, grid.len));
     let mut base = vec![0.0; grid.len];
     let fill = match (stacked, series.len()) {
         (true, _) => 0.35,
@@ -34,8 +39,6 @@ fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64)
         .iter()
         .map(|s| {
             let value = |i: usize| s.value(i);
-            let own =
-                || -> Box<[usize]> { (0..grid.len).filter(|i| value(*i).is_some()).collect() };
             let point = |i: usize| Point {
                 x: x(i, grid.len),
                 y: y(base[i] + value(i).unwrap_or(0.0)) as f32,
@@ -47,7 +50,7 @@ fn curves(series: &[&Series], grid: Grid, stacked: bool, y: impl Fn(f64) -> f64)
             };
             let runs = match &shared {
                 Some(shared) => draw(shared),
-                None => draw(&own()),
+                None => draw(&present(slice::from_ref(s), grid.len)),
             };
             if stacked {
                 for (i, b) in base.iter_mut().enumerate() {
@@ -78,23 +81,23 @@ pub fn is_touch(event: &web_sys::MouseEvent) -> bool {
 fn toggle(
     mut shown: Vec<Arc<str>>,
     names: &[Arc<str>],
-    name: &str,
+    name: Arc<str>,
     several: bool,
 ) -> Vec<Arc<str>> {
     if !several {
-        return if matches!(&*shown, [only] if **only == *name) {
+        return if matches!(&*shown, [only] if *only == name) {
             vec![]
         } else {
-            vec![name.into()]
+            vec![name]
         };
     }
     if shown.is_empty() {
         shown = names.to_vec();
     }
-    if shown.iter().any(|n| **n == *name) {
-        shown.retain(|n| **n != *name);
+    if shown.contains(&name) {
+        shown.retain(|n| *n != name);
     } else {
-        shown.push(name.into());
+        shown.push(name);
     }
     if names.iter().all(|n| shown.contains(n)) {
         shown.clear();
@@ -187,7 +190,7 @@ pub fn Chart(
     });
     let choose = Callback::new(move |(name, several): (Arc<str>, bool)| {
         let shown = shown.get_untracked();
-        only.set(names.with_untracked(|names| toggle(shown, names, &name, several)));
+        only.set(names.with_untracked(|names| toggle(shown, names, name, several)));
     });
     let selectable = Memo::new(move |_| names.with(|names| names.len() > 1));
     let legend = move || {
@@ -504,9 +507,9 @@ mod tests {
     #[test]
     fn selection() {
         let names = ["a", "b", "c"].map(Arc::from);
-        let click = |shown: &[&str], name, several| {
+        let click = |shown: &[&str], name: &str, several| {
             let shown = shown.iter().map(|n| (*n).into()).collect();
-            toggle(shown, &names, name, several).join(" ")
+            toggle(shown, &names, name.into(), several).join(" ")
         };
         assert_eq!(click(&[], "a", false), "a");
         assert_eq!(click(&["b", "c"], "a", false), "a");
