@@ -1,4 +1,9 @@
-use crate::{chart::swatch, flag, title::Page};
+use crate::{
+    chart::swatch,
+    flag,
+    icons::{DROP, icon},
+    title::Page,
+};
 use grafene_shared::{Color, ColorChoice, Panel, Recolor};
 use leptos::{prelude::*, task::spawn_local};
 use std::{borrow::Cow, sync::Arc};
@@ -91,7 +96,7 @@ pub fn ColorMenu(page: Page, row: usize, index: usize, panel: Memo<Arc<Panel>>) 
             <span on:keydown=move |e| if e.key() == "Escape" { open.set(false) }>
                 <button class="edit" title="Farben" aria-label="Farben ändern"
                     aria-expanded=move || flag(open.get())
-                    on:click=move |_| { error.set(None); open.update(|o| *o = !*o) }>"◑"</button>
+                    on:click=move |_| { error.set(None); open.update(|o| *o = !*o) }>{icon(DROP)}</button>
                 {move || open.get().then(menu)}
             </span>
         })}

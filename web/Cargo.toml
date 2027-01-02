@@ -21,7 +21,7 @@ js-sys = "0.3"
 leptos = { version = "0.8", features = ["csr"] }
 wasm-bindgen = "0.2"
 wgpu = { version = "31", default-features = false, features = ["std", "webgpu", "wgsl"] }
-web-sys = { version = "0.3", features = ["CssStyleDeclaration", "DomRect", "Element", "HtmlCanvasElement", "HtmlElement", "HtmlInputElement", "KeyboardEvent", "Location", "MediaQueryList", "PointerEvent", "ResizeObserver", "ResizeObserverBoxOptions", "ResizeObserverEntry", "ResizeObserverOptions", "ResizeObserverSize", "Storage"] }
+web-sys = { version = "0.3", features = ["CssStyleDeclaration", "DomRect", "Element", "HtmlCanvasElement", "HtmlElement", "HtmlInputElement", "KeyboardEvent", "Location", "MediaQueryList", "Performance", "PointerEvent", "ResizeObserver", "ResizeObserverBoxOptions", "ResizeObserverEntry", "ResizeObserverOptions", "ResizeObserverSize", "Storage"] }
 smallvec.workspace = true
 
 [dev-dependencies]

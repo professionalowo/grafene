@@ -1,7 +1,7 @@
-use super::geometry::Curve;
+use super::{geometry::Curve, motion::Update};
 use grafene_shared::{Color, Size};
 use leptos::{html, prelude::*};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 use wasm_bindgen::{JsCast, JsValue, prelude::Closure};
 
 /// Margin in CSS pixels, so lines at the edge are not cut in half
@@ -18,6 +18,8 @@ struct View {
     size: [f32; 2],
     pad: f32,
     radius: f32,
+    progress: f32,
+    padding: u32,
 }
 
 #[repr(C)]
@@ -27,6 +29,8 @@ struct Point {
     y: f32,
     floor: f32,
     start: u32,
+    old_y: f32,
+    old_floor: f32,
 }
 
 #[repr(C)]
@@ -124,33 +128,54 @@ impl Gpu {
     }
 }
 
+struct Curves {
+    points: wgpu::Buffer,
+    styles: wgpu::Buffer,
+    bindings: wgpu::BindGroup,
+    count: u32,
+}
+
 /// What the graphics card keeps for one plot
 struct Scene {
     surface: wgpu::Surface<'static>,
     view: wgpu::Buffer,
-    styles: wgpu::Buffer,
-    bindings: wgpu::BindGroup,
-    curves: u32,
+    size: Size<u32>,
+    /// `None` if there is nothing to draw
+    curves: Option<Curves>,
 }
 
 impl Scene {
-    /// `None` if there is nothing to draw
-    fn new(gpu: &Gpu, canvas: &web_sys::HtmlCanvasElement, curves: &[Curve]) -> Option<Self> {
-        let points = points(curves);
+    fn new(gpu: &Gpu, canvas: &web_sys::HtmlCanvasElement) -> Option<Self> {
+        let view = [<View as bytemuck::Zeroable>::zeroed()];
+        Some(Self {
+            surface: create_surface(&gpu.instance, canvas)?,
+            view: gpu.buffer(&view, wgpu::BufferUsages::UNIFORM),
+            size: Size::default(),
+            curves: None,
+        })
+    }
+
+    fn load(&mut self, gpu: &Gpu, update: &Update, palette: &Palette) {
+        let curves = &update.drawing.curves;
+        let (points, styles) = (points(update), styles(curves, palette));
         if points.is_empty() {
-            return None;
+            self.curves = None;
+            return;
         }
-        let surface = create_surface(&gpu.instance, canvas)?;
-        let view = gpu.buffer(
-            &[<View as bytemuck::Zeroable>::zeroed()],
-            wgpu::BufferUsages::UNIFORM,
-        );
+        let fits = |old: &&Curves| {
+            old.points.size() == size_of_val(&*points) as u64
+                && old.styles.size() == size_of_val(&*styles) as u64
+        };
+        if let Some(old) = self.curves.as_ref().filter(fits) {
+            gpu.queue
+                .write_buffer(&old.points, 0, bytemuck::cast_slice(&points));
+            gpu.queue
+                .write_buffer(&old.styles, 0, bytemuck::cast_slice(&styles));
+            return;
+        }
         let points = gpu.buffer(&points, wgpu::BufferUsages::STORAGE);
-        let styles = gpu.buffer(
-            &styles(curves, &Palette::default()),
-            wgpu::BufferUsages::STORAGE,
-        );
-        let buffers = [&view, &points, &styles];
+        let styles = gpu.buffer(&styles, wgpu::BufferUsages::STORAGE);
+        let buffers = [&self.view, &points, &styles];
         let bindings = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &gpu.pipeline.get_bind_group_layout(0),
@@ -159,16 +184,16 @@ impl Scene {
                 resource: buffers[i].as_entire_binding(),
             }),
         });
-        Some(Self {
-            surface,
-            view,
+        self.curves = Some(Curves {
+            points,
             styles,
             bindings,
-            curves: curves.len() as u32,
-        })
+            count: curves.len() as u32,
+        });
     }
 
-    fn resize(&self, gpu: &Gpu, Size { width, height }: Size<u32>, line_width: f32) {
+    fn resize(&mut self, gpu: &Gpu, size: Size<u32>) {
+        self.size = size;
         // Also sets the size of the canvas
         self.surface.configure(
             &gpu.device,
@@ -176,31 +201,27 @@ impl Scene {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format: FORMAT,
                 color_space: Default::default(),
-                width,
-                height,
+                width: size.width,
+                height: size.height,
                 present_mode: wgpu::PresentMode::Fifo,
                 desired_maximum_frame_latency: 2,
                 alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
                 view_formats: vec![],
             },
         );
-        let scale = window().device_pixel_ratio() as f32;
+    }
+
+    fn draw(&self, gpu: &Gpu, line_width: f32, progress: f32) {
+        let pixels = window().device_pixel_ratio() as f32;
         let view = View {
-            size: [width as f32, height as f32],
-            pad: PAD * scale,
-            radius: line_width * scale / 2.0,
+            size: [self.size.width as f32, self.size.height as f32],
+            pad: PAD * pixels,
+            radius: line_width * pixels / 2.0,
+            progress,
+            padding: 0,
         };
         gpu.queue
             .write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
-    }
-
-    fn recolor(&self, gpu: &Gpu, curves: &[Curve], palette: &Palette) {
-        let styles = styles(curves, palette);
-        gpu.queue
-            .write_buffer(&self.styles, 0, bytemuck::cast_slice(&styles));
-    }
-
-    fn draw(&self, gpu: &Gpu) {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
@@ -221,23 +242,28 @@ impl Scene {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&gpu.pipeline);
-            pass.set_bind_group(0, &self.bindings, &[]);
-            pass.draw(0..3, 0..self.curves);
+            if let Some(curves) = &self.curves {
+                pass.set_pipeline(&gpu.pipeline);
+                pass.set_bind_group(0, &curves.bindings, &[]);
+                pass.draw(0..3, 0..curves.count);
+            }
         }
         gpu.queue.submit([encoder.finish()]);
         gpu.queue.present(frame);
     }
 }
 
-fn points(curves: &[Curve]) -> Box<[Point]> {
-    let runs = curves.iter().flat_map(|curve| &curve.runs);
+fn points(update: &Update) -> Box<[Point]> {
+    let runs = update.drawing.curves.iter().flat_map(|curve| &curve.runs);
     runs.flat_map(|run| {
-        run.iter().enumerate().map(|(i, p)| Point {
-            x: p.x,
-            y: p.y,
-            floor: p.floor,
+        let paths = update.paths(run).enumerate();
+        paths.map(|(i, (old, new))| Point {
+            x: new.x,
+            y: new.y,
+            floor: new.floor,
             start: u32::from(i == 0),
+            old_y: old.y,
+            old_floor: old.floor,
         })
     })
     .collect()
@@ -364,45 +390,49 @@ fn on_resize(canvas: NodeRef<html::Canvas>, run: impl Fn(Size<u32>) + 'static) {
 }
 
 #[component]
-pub fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Box<[Curve]>>, line_width: f32) -> impl IntoView {
+pub fn GpuPlot(
+    gpu: Rc<Gpu>,
+    update: Memo<Arc<Update>>,
+    progress: ReadSignal<f32>,
+    line_width: f32,
+) -> impl IntoView {
     let dark = expect_context::<crate::theme::Dark>().0;
     let canvas = NodeRef::<html::Canvas>::new();
     let scene = StoredValue::new_local(None::<Scene>);
-    let recolor = {
-        let gpu = Rc::clone(&gpu);
-        move |scene: &Scene, canvas: &web_sys::HtmlCanvasElement, dark| {
-            let palette = gpu.palette(dark, canvas);
-            curves.with_value(|curves| scene.recolor(&gpu, curves, &palette));
-        }
-    };
     on_resize(canvas, {
-        let (gpu, recolor) = (Rc::clone(&gpu), recolor.clone());
+        let gpu = Rc::clone(&gpu);
         move |size| {
             let Some(canvas) = canvas.get_untracked() else {
                 return;
             };
             scene.try_update_value(|scene| {
                 if scene.is_none() {
-                    *scene = curves.with_value(|curves| Scene::new(&gpu, &canvas, curves));
+                    *scene = Scene::new(&gpu, &canvas);
                     if let Some(scene) = scene {
-                        recolor(scene, &canvas, dark.get_untracked());
+                        let palette = gpu.palette(dark.get_untracked(), &canvas);
+                        update.with_untracked(|u| scene.load(&gpu, u, &palette));
                     }
                 }
                 if let Some(scene) = scene {
-                    scene.resize(&gpu, size, line_width);
-                    scene.draw(&gpu);
+                    scene.resize(&gpu, size);
+                    scene.draw(&gpu, line_width, progress.get_untracked());
                 }
             });
         }
     });
-    Effect::new(move || {
-        let dark = dark.get();
-        scene.with_value(|scene| {
+    Effect::new(move |loaded: Option<(Arc<Update>, bool)>| {
+        let (update, dark, progress) = (update.get(), dark.get(), progress.get());
+        let current =
+            loaded.is_some_and(|(old, theme)| Arc::ptr_eq(&old, &update) && theme == dark);
+        scene.update_value(|scene| {
             if let (Some(scene), Some(canvas)) = (scene, canvas.get_untracked()) {
-                recolor(scene, &canvas, dark);
-                scene.draw(&gpu);
+                if !current {
+                    scene.load(&gpu, &update, &gpu.palette(dark, &canvas));
+                }
+                scene.draw(&gpu, line_width, progress);
             }
         });
+        (update, dark)
     });
     view! { <canvas node_ref=canvas aria-hidden="true"></canvas> }
 }
@@ -410,7 +440,7 @@ pub fn GpuPlot(gpu: Rc<Gpu>, curves: StoredValue<Box<[Curve]>>, line_width: f32)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plot::geometry::tests::flat;
+    use crate::plot::{geometry::tests::flat, motion::tests::resting};
     use std::mem::offset_of;
 
     #[test]
@@ -420,14 +450,15 @@ mod tests {
         gap.runs.push(run);
         let curves = [flat(0.0, 1.0, 0.5), gap];
 
-        let points = points(&curves);
+        let update = resting(curves);
+        let points = points(&update);
         let starts: Vec<_> = points.iter().map(|p| p.start).collect();
         assert_eq!(starts, [1, 0, 0, 1, 0, 0, 1, 0, 0]);
         assert_eq!((points[1].x, points[1].y, points[1].floor), (0.5, 0.0, 1.0));
 
         let mut palette = Palette::default();
         palette[Color::Blue as usize] = [0.1, 0.2, 0.3];
-        let styles = styles(&curves, &palette);
+        let styles = styles(&update.drawing.curves, &palette);
         let ranges: Vec<_> = styles.iter().map(|s| (s.first, s.end)).collect();
         assert_eq!(ranges, [(0, 3), (3, 9)]);
         assert_eq!((styles[0].color, styles[0].fill), ([0.1, 0.2, 0.3], 0.5));
@@ -459,8 +490,8 @@ mod tests {
                 assert_eq!(layout(stringify!($name)), rust);
             };
         }
-        same!(View: size, pad, radius);
-        same!(Point: x, y, floor, start);
+        same!(View: size, pad, radius, progress);
+        same!(Point: x, y, floor, start, old_y, old_floor);
         same!(Style: color, fill, first, end);
     }
 

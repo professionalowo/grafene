@@ -1,4 +1,8 @@
-use crate::{View, plot::Position};
+use crate::{
+    View,
+    icons::{CHECK, CROSS, icon},
+    plot::Position,
+};
 use gloo_net::http::Request;
 use grafene_shared::{Board, BoardInfo, Rename, Row, Target};
 use leptos::{ev, html, prelude::*, task::spawn_local};
@@ -9,7 +13,7 @@ pub struct Page {
     pub boards: RwSignal<Vec<BoardInfo>>,
     pub board: RwSignal<Option<Board>>,
     /// The board shows only its layout, the first values are on their way
-    pub loading: RwSignal<bool>,
+    pub loading: Memo<bool>,
     pub refresh: Callback<()>,
     pub view: RwSignal<View>,
 }
@@ -174,8 +178,8 @@ pub fn Title(
             <form class="rename" on:submit=save
                 on:keydown=move |e| if e.key() == "Escape" { close() }>
                 <input node_ref=input value=old maxlength="100" required aria-label="Neuer Name" />
-                <button disabled=move || busy.get() title="Speichern" aria-label="Speichern">"✓"</button>
-                <button type="button" title="Abbrechen" aria-label="Abbrechen" on:click=move |_| close()>"✕"</button>
+                <button disabled=move || busy.get() title="Speichern" aria-label="Speichern">{icon(CHECK)}</button>
+                <button type="button" title="Abbrechen" aria-label="Abbrechen" on:click=move |_| close()>{icon(CROSS)}</button>
                 {move || error.get().map(|e| view! { <div role="alert">{e}</div> })}
             </form>
         }

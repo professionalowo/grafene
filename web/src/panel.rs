@@ -1,6 +1,7 @@
 use crate::{
-    chart::{Chart, Table, sparkline},
+    chart::{Chart, Sparkline, Table},
     colors::ColorMenu,
+    icons::{CHECK, CROSS, EXCLAMATION, INFO, icon},
     title::{Heading, Page, Title},
 };
 use grafene_shared::{Kind, Level, Panel, Reading, Target, format::format};
@@ -19,13 +20,13 @@ const fn class(level: Option<Level>) -> &'static str {
 
 /// Icon and text, so the state never depends on color alone
 fn mark(classes: &str, level: Level, text: impl IntoView) -> impl IntoView {
-    let icon = match level {
-        Level::Good => "✓",
-        Level::Warn => "!",
-        Level::Critical => "✕",
+    let symbol = match level {
+        Level::Good => CHECK,
+        Level::Warn => EXCLAMATION,
+        Level::Critical => CROSS,
     };
     view! {
-        <span class=format!("{classes} {}", class(Some(level)))><i aria-hidden="true">{icon}</i>{text}</span>
+        <span class=format!("{classes} {}", class(Some(level)))><i>{icon(symbol)}</i>{text}</span>
     }
 }
 
@@ -38,6 +39,41 @@ fn badge(level: Option<Level>) -> impl IntoView {
         };
         mark("level", level, text)
     })
+}
+
+#[derive(Clone, PartialEq)]
+enum Content {
+    Loading,
+    Error(String),
+    Empty,
+    Chart,
+    Table,
+    Values,
+}
+
+impl Content {
+    fn of(panel: &Panel, loading: bool, table: bool) -> Self {
+        let data = &panel.data;
+        if loading {
+            return Self::Loading;
+        }
+        if let Some(error) = &data.error {
+            return Self::Error(error.clone());
+        }
+        let chart = panel.kind == Kind::Chart;
+        let empty = if chart {
+            let mut points = data.series.iter().flat_map(|s| &s.points);
+            points.all(Option::is_none)
+        } else {
+            data.now.is_empty()
+        };
+        match (empty, chart, table) {
+            (true, ..) => Self::Empty,
+            (_, true, true) => Self::Table,
+            (_, true, false) => Self::Chart,
+            (_, false, _) => Self::Values,
+        }
+    }
 }
 
 #[component]
@@ -65,7 +101,10 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
     let hover = RwSignal::new(None::<usize>);
     let only = RwSignal::new(vec![]);
     let table = RwSignal::new(false);
-    let is_chart = head.kind == Kind::Chart;
+    let (is_chart, is_stat) = (head.kind == Kind::Chart, head.kind == Kind::Stat);
+    // Changes only when something else is shown, so new values keep the elements
+    let content =
+        Memo::new(move |_| panel.with(|p| Content::of(p, page.loading.get(), table.get())));
     let article = NodeRef::<html::Article>::new();
     if is_chart {
         // After a tap the values stay until the next tap elsewhere
@@ -90,7 +129,7 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
                 <Title page uid=page.uid() target=Target::Panel { row, index } title saved heading=Heading::Panel />
                 {matches!(head.kind, Kind::Chart | Kind::Stat).then(|| view! { <ColorMenu page row index panel /> })}
                 {(!head.desc.is_empty()).then(|| view! {
-                    <span class="info" tabindex="0">"ⓘ"<span role="note">{head.desc.clone()}</span></span>
+                    <span class="info" tabindex="0">{icon(INFO)}<span role="note">{head.desc.clone()}</span></span>
                 })}
                 {is_chart.then(|| view! {
                     <button class="toggle" on:click=move |_| table.update(|t| *t = !*t)>
@@ -98,30 +137,16 @@ pub fn PanelView(page: Page, row: usize, index: usize) -> impl IntoView {
                     </button>
                 })}
             </div>
-            {move || {
-                let p = panel.get();
-                if page.loading.get() {
-                    return skeleton(&p).into_any();
-                }
-                let empty = if p.kind == Kind::Chart {
-                    p.data.series.iter().all(|s| s.points.iter().all(Option::is_none))
-                } else {
-                    p.data.now.is_empty()
-                };
-                if let Some(error) = p.data.error.clone() {
-                    return view! { <div class="empty" role="alert">"Fehler: " {error}</div> }.into_any();
-                }
-                if empty {
-                    return view! { <div class="empty">"Keine Daten"</div> }.into_any();
-                }
-                match p.kind {
-                    Kind::Stat => stat(&p).into_any(),
-                    Kind::State => state(&p).into_any(),
-                    Kind::Gauge => gauge(&p).into_any(),
-                    Kind::Bars => bars(&p).into_any(),
-                    Kind::Chart if table.get() => view! { <Table panel=p grid=grid.get() /> }.into_any(),
-                    Kind::Chart => view! { <Chart panel=p grid=grid.get() hover only /> }.into_any(),
-                }
+            {move || match content.get() {
+                Content::Loading => panel.with_untracked(|p| skeleton(p)).into_any(),
+                Content::Error(error) => view! { <div class="empty" role="alert">"Fehler: " {error}</div> }.into_any(),
+                Content::Empty => view! { <div class="empty">"Keine Daten"</div> }.into_any(),
+                Content::Chart => view! { <Chart panel grid hover only /> }.into_any(),
+                Content::Table => (move || view! { <Table panel=panel.get() grid=grid.get() /> }).into_any(),
+                Content::Values => view! {
+                    {move || panel.with(|p| values(p))}
+                    {is_stat.then(|| view! { <Sparkline panel grid /> })}
+                }.into_any(),
             }}
         </article>
     }
@@ -145,12 +170,21 @@ fn skeleton(p: &Panel) -> impl IntoView + use<> {
     view! { <div class="skeleton" aria-hidden="true">{blocks}</div> }
 }
 
-fn stat(p: &Panel) -> impl IntoView + use<> {
-    let value = p.data.now[0].value;
+fn values(p: &Panel) -> AnyView {
+    let first = p.data.now.first().map(|r| r.value);
+    match (p.kind, first) {
+        (Kind::Stat, Some(value)) => stat(p, value).into_any(),
+        (Kind::Gauge, Some(value)) => gauge(p, value).into_any(),
+        (Kind::State, _) => state(p).into_any(),
+        (Kind::Bars, _) => bars(p).into_any(),
+        _ => ().into_any(),
+    }
+}
+
+fn stat(p: &Panel, value: f64) -> impl IntoView + use<> {
     view! {
         <div class="value">{format(value, p.unit, p.decimals)}</div>
         {badge(p.level(value))}
-        {p.data.series.first().map(sparkline)}
     }
 }
 
@@ -172,8 +206,7 @@ fn state(p: &Panel) -> impl IntoView + use<> {
     view! { <div class="states">{items.collect_view()}</div> }.into_any()
 }
 
-fn gauge(p: &Panel) -> impl IntoView + use<> {
-    let value = p.data.now[0].value;
+fn gauge(p: &Panel, value: f64) -> impl IntoView + use<> {
     let level = p.level(value);
     let (min, max) = (p.min.unwrap_or(0.0), p.max.unwrap_or(100.0));
     let share = ((value - min) / (max - min)).clamp(0.0, 1.0) * 100.0;

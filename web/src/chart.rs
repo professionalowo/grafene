@@ -1,7 +1,7 @@
 use crate::{
     axis::{Axis, clock, date, day, time_labels},
     flag,
-    plot::{Curve, Plot, Point, Position, hit},
+    plot::{Curve, Drawing, Frame, Plot, Point, Position, hit},
 };
 use grafene_shared::{Color, Grid, Panel, Series, Size, format::format};
 use itertools::Itertools;
@@ -145,6 +145,7 @@ impl Pointer {
     }
 }
 
+#[derive(PartialEq)]
 struct Shown {
     panel: Arc<Panel>,
     /// Indices into `panel.data.series`
@@ -170,26 +171,27 @@ impl Shown {
 /// `only` holds the names of the shown series, empty shows all
 #[component]
 pub fn Chart(
-    panel: Arc<Panel>,
-    grid: Grid,
+    panel: Memo<Arc<Panel>>,
+    grid: Memo<Grid>,
     hover: RwSignal<Option<usize>>,
     only: RwSignal<Vec<Arc<str>>>,
 ) -> impl IntoView {
-    let names: Vec<_> = panel.data.series.iter().map(|s| s.name.clone()).collect();
-    let names = StoredValue::new(names);
+    let names = Memo::new(move |_| -> Vec<Arc<str>> {
+        panel.with(|p| p.data.series.iter().map(|s| s.name.clone()).collect())
+    });
     // A selected series can disappear from the data
     let shown = Memo::new(move |_| {
         let mut shown = only.get();
-        names.with_value(|names| shown.retain(|n| names.contains(n)));
+        names.with(|names| shown.retain(|n| names.contains(n)));
         shown
     });
-    let click = move |name: &str, several: bool| {
+    let choose = Callback::new(move |(name, several): (Arc<str>, bool)| {
         let shown = shown.get_untracked();
-        only.set(names.with_value(|names| toggle(shown, names, name, several)));
-    };
-    let choose = (panel.data.series.len() > 1)
-        .then(|| Callback::new(move |(name, several): (Arc<str>, bool)| click(&name, several)));
-    let legend = (panel.data.series.len() > 1).then(|| {
+        only.set(names.with_untracked(|names| toggle(shown, names, &name, several)));
+    });
+    let selectable = Memo::new(move |_| names.with(|names| names.len() > 1));
+    let legend = move || {
+        let panel = panel.get();
         let items = panel.data.series.iter().map(|s| {
             let current = s
                 .points
@@ -208,79 +210,93 @@ pub fn Chart(
                     on:click=move |e| {
                         // Touch has no modifier keys: the first tap selects, further taps add
                         let more = is_touch(&e) && shown.with_untracked(|s| !s.is_empty());
-                        click(&name, more || e.ctrl_key() || e.meta_key() || e.shift_key());
+                        let several = more || e.ctrl_key() || e.meta_key() || e.shift_key();
+                        choose.run((name.clone(), several));
                     }>
                     {swatch(s.color, panel.stacked)}{s.name.clone()}<b>{current}</b>
                 </button>
             }
         });
-        view! { <div class="legend">{items.collect_view()}</div> }
-    });
-    let lines = move || {
-        let lines = shown.with(|names| Shown::new(panel.clone(), names));
-        view! { <Lines lines grid hover choose /> }
+        items.collect_view()
     };
+    let lines = Memo::new(move |_| shown.with(|names| Shown::new(panel.get(), names)));
     view! {
-        {lines}
-        {legend}
+        <Lines lines grid hover selectable choose />
+        {move || selectable.get().then(|| view! { <div class="legend">{legend}</div> })}
     }
 }
 
 #[component]
 fn Lines(
-    lines: Shown,
-    grid: Grid,
+    lines: Memo<Shown>,
+    grid: Memo<Grid>,
     hover: RwSignal<Option<usize>>,
-    choose: Option<Callback<(Arc<str>, bool)>>,
+    selectable: Memo<bool>,
+    choose: Callback<(Arc<str>, bool)>,
 ) -> impl IntoView {
-    let Panel {
-        title,
-        unit,
-        stacked,
-        ..
-    } = &*lines.panel;
-    let (unit, stacked) = (*unit, *stacked);
-    let label = format!("{title}, Pfeiltasten zeigen einzelne Werte");
-    let series = lines.series();
-    let axis = Axis::new(&lines.panel, &series, grid);
-    let last = grid.len.saturating_sub(1);
-    // Drawn from top to bottom: if a series with value 0 covers the one below,
-    // the lower one must stay visible
-    let mut curves = curves(&series, grid, stacked, |v| 1.0 - axis.share(v));
-    curves.reverse();
-    let curves = StoredValue::new(curves);
-    let names: Vec<_> = series.iter().rev().map(|s| s.name.clone()).collect();
-    drop(series);
+    let unit = move || lines.with(|l| l.panel.unit);
+    let label = move || {
+        let title = lines.with(|l| l.panel.title.clone());
+        format!("{title}, Pfeiltasten zeigen einzelne Werte")
+    };
+    let axis = Memo::new(move |_| lines.with(|l| Axis::new(&l.panel, &l.series(), grid.get())));
+    let drawing = Memo::new(move |_| {
+        let grid = grid.get();
+        let frame = axis.with(|axis| axis.frame(grid));
+        let mut curves = lines.with(|l| curves(&l.series(), grid, l.panel.stacked, |v| frame.y(v)));
+        // Drawn from top to bottom: if a series with value 0 covers the one below,
+        // the lower one must stay visible
+        curves.reverse();
+        Arc::new(Drawing { curves, frame })
+    });
+    let last = move || grid.with(|g| g.len.saturating_sub(1));
     let near = RwSignal::new(None::<Arc<str>>);
     let find = move |e: &web_sys::MouseEvent| {
-        choose?;
         // A tap reads values, selecting works through the legend
-        if is_touch(e) {
+        if !selectable.get_untracked() || is_touch(e) {
             return None;
         }
         let Pointer { at, size } = Pointer::of(e)?;
-        let index = curves.with_value(|c| hit(c, at, size))?;
-        names.get(index).cloned()
+        let index = drawing.with_untracked(|d| hit(&d.curves, at, size))?;
+        lines.with_untracked(|l| Some(l.series().iter().rev().nth(index)?.name.clone()))
     };
-    let find = StoredValue::new(find);
     let pick = move |e: ev::MouseEvent| {
-        if let (Some(choose), Some(name)) = (choose, find.with_value(|find| find(&e))) {
+        if let Some(name) = find(&e) {
             choose.run((name, e.ctrl_key() || e.meta_key() || e.shift_key()));
         }
     };
 
-    let labels: Vec<_> = axis
-        .ticks
-        .iter()
-        .map(|t| (axis.share(*t) * 100.0, format(*t, unit, None)))
-        .collect();
-    let widest = labels
-        .iter()
-        .map(|(_, text)| text)
-        .max_by_key(|text| text.chars().count())
-        .cloned();
+    /// From the bottom in percent, and text
+    type Labels = Vec<(f64, String)>;
+    let labels = Memo::new(move |_| -> Labels {
+        let frame = drawing.with(|d| d.frame);
+        let label = |t: &f64| ((1.0 - frame.y(*t)) * 100.0, format(*t, unit(), None));
+        axis.with(|axis| axis.ticks.iter().map(label).collect())
+    });
+    let widest = move || {
+        labels.with(|labels| {
+            let texts = labels.iter().map(|(_, text)| text);
+            texts.max_by_key(|text| text.chars().count()).cloned()
+        })
+    };
+    let scale = move || {
+        let label = |(p, text)| view! { <span style=format!("bottom: {p:.2}%")>{text}</span> };
+        labels.get().into_iter().map(label).collect_view()
+    };
+    let gridlines = move || {
+        let line = |(p, _)| view! { <div class="gridline" style=format!("bottom: {p:.2}%")></div> };
+        labels.get().into_iter().map(line).collect_view()
+    };
+    let times = move || {
+        let label =
+            |(p, text)| view! { <span class="xlabel" style=format!("left: {p:.2}%")>{text}</span> };
+        time_labels(grid.get())
+            .into_iter()
+            .map(label)
+            .collect_view()
+    };
     let point = move |e: ev::PointerEvent| {
-        let found = find.with_value(|find| find(&e));
+        let found = find(&e);
         if near.with_untracked(|near| *near != found) {
             near.set(found);
         }
@@ -288,12 +304,13 @@ fn Lines(
             return;
         };
         let share = (at.x / size.width.max(1.0)).clamp(0.0, 1.0);
-        let index = Some((share * last as f32).round() as usize);
+        let index = Some((share * last() as f32).round() as usize);
         if hover.get_untracked() != index {
             hover.set(index);
         }
     };
     let key = move |e: ev::KeyboardEvent| {
+        let last = last();
         let now = hover.get_untracked().unwrap_or(last);
         let next = match e.key().as_str() {
             "ArrowLeft" => Some(now.saturating_sub(1)),
@@ -305,9 +322,13 @@ fn Lines(
         hover.set(next);
     };
     let tip = move || {
+        let (grid, last) = (grid.get(), last());
         let i = hover.get().filter(|i| *i <= last)?;
+        let unit = unit();
         let left = i as f64 / last.max(1) as f64 * 100.0;
-        let rows = entries(&lines.series(), i);
+        let lines = lines.read();
+        let series = lines.series();
+        let rows = entries(&series, i);
         let empty = rows.is_empty().then_some("keine Daten");
         let rows = rows
             .into_iter()
@@ -340,48 +361,63 @@ fn Lines(
         <div class="chart" on:contextmenu=move |e| if is_touch(&e) { e.prevent_default() }>
             <div class="yaxis">
                 <div class="size">{widest}</div>
-                {labels.iter().map(|(p, text)| view! { <span style=format!("bottom: {p:.2}%")>{text.clone()}</span> }).collect_view()}
+                {scale}
             </div>
             <div class="plot" class:pick=move || near.with(Option::is_some) on:click=pick tabindex="0" role="img"
                 aria-label=label
                 on:pointermove=point on:pointerdown=point
                 on:pointerleave=move |e| { near.set(None); if !is_touch(&e) { hover.set(None) } }
                 on:pointercancel=move |_| hover.set(None) on:blur=move |_| hover.set(None) on:keydown=key>
-                {labels.iter().map(|(p, _)| view! { <div class="gridline" style=format!("bottom: {p:.2}%")></div> }).collect_view()}
-                <Plot curves line_width=2.0 />
-                {time_labels(grid).into_iter().map(|(p, text)| view! {
-                    <span class="xlabel" style=format!("left: {p:.2}%")>{text}</span>
-                }).collect_view()}
+                {gridlines}
+                <Plot drawing line_width=2.0 />
+                {times}
                 {tip}
             </div>
         </div>
     }
 }
 
-pub fn sparkline(series: &Series) -> impl IntoView + use<> {
-    let len = series.points.len();
-    let values = (0..len).filter_map(|i| series.value(i));
+/// Leaves room above and below, so the line does not touch its neighbours
+fn spark_drawing(series: &Series, grid: Grid) -> Drawing {
+    let values = (0..grid.len).filter_map(|i| series.value(i));
     let (lo, hi) = values.minmax().into_option().unwrap_or_default();
-    let y = |v: f64| {
-        if hi > lo {
-            0.93 - (v - lo) / (hi - lo) * 0.86
-        } else {
-            0.5
-        }
+    let margin = if hi > lo {
+        (hi - lo) * 0.07 / 0.86
+    } else {
+        1.0
     };
-    let run = (0..len).filter_map(|i| {
+    let frame = Frame::new(grid, (lo - margin, hi + margin));
+    let run = (0..grid.len).filter_map(|i| {
         Some(Point {
-            x: x(i, len),
-            y: y(series.value(i)?) as f32,
+            x: x(i, grid.len),
+            y: frame.y(series.value(i)?) as f32,
             floor: 1.0,
         })
     });
-    let curves = StoredValue::new(Box::from([Curve {
+    let curve = Curve {
         color: series.color,
         fill: 0.0,
         runs: smallvec![run.collect()],
-    }]));
-    view! { <div class="spark"><Plot curves line_width=1.5 /></div> }
+    };
+    Drawing {
+        curves: Box::from([curve]),
+        frame,
+    }
+}
+
+/// The first series of the panel, if it has one
+#[component]
+pub fn Sparkline(panel: Memo<Arc<Panel>>, grid: Memo<Grid>) -> impl IntoView {
+    let present = Memo::new(move |_| panel.with(|p| !p.data.series.is_empty()));
+    let drawing = Memo::new(move |_| {
+        let series = panel.with(|p| p.data.series.first().cloned());
+        Arc::new(spark_drawing(&series.unwrap_or_default(), grid.get()))
+    });
+    move || {
+        present
+            .get()
+            .then(|| view! { <div class="spark"><Plot drawing line_width=1.5 /></div> })
+    }
 }
 
 #[component]
@@ -497,6 +533,17 @@ mod tests {
         };
         assert_eq!(shown(&[]), "a b c");
         assert_eq!(shown(&["c", "a"]), "a c");
+    }
+
+    #[test]
+    fn sparkline_margins() {
+        let drawn = |points| {
+            let drawing = spark_drawing(&series(points), GRID);
+            let run = drawing.curves[0].runs[0].iter();
+            run.map(|p| (p.y * 100.0).round()).collect::<Vec<_>>()
+        };
+        assert_eq!(drawn([Some(1.0), Some(3.0), Some(2.0)]), [93.0, 7.0, 50.0]);
+        assert_eq!(drawn([Some(4.0), None, Some(4.0)]), [50.0, 50.0]);
     }
 
     #[test]

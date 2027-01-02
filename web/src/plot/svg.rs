@@ -1,6 +1,9 @@
-use super::geometry::{Curve, Point, Position};
+use super::{
+    geometry::{Point, Position},
+    motion::{Update, between},
+};
 use leptos::prelude::*;
-use std::fmt::Write;
+use std::{fmt::Write, sync::Arc};
 
 #[derive(Clone, Copy)]
 enum Command {
@@ -31,12 +34,13 @@ fn line(path: &mut impl Write, mut command: Command, points: impl Iterator<Item 
     }
 }
 
-pub fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
-    let paths = curves
-        .iter()
+fn paths(update: &Update, progress: f32, line_width: f32) -> impl IntoView + use<> {
+    let curves = update.drawing.curves.iter();
+    curves
         .map(|curve| {
             let (mut stroke, mut area) = (String::new(), String::new());
             for run in &curve.runs {
+                let run: Box<[Point]> = update.paths(run).map(|p| between(p, progress)).collect();
                 let start = stroke.len();
                 let upper = run.iter().map(Point::top);
                 line(&mut stroke, Command::Move, upper);
@@ -56,9 +60,19 @@ pub fn svg(curves: &[Curve], line_width: f32) -> impl IntoView + use<> {
                 <path d=stroke fill="none" stroke=color stroke-width=line_width.to_string() />
             }
         })
-        .collect_view();
+        .collect_view()
+}
+
+#[component]
+pub fn SvgPlot(
+    update: Memo<Arc<Update>>,
+    progress: ReadSignal<f32>,
+    line_width: f32,
+) -> impl IntoView {
     view! {
-        <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">{paths}</svg>
+        <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+            {move || update.with(|u| paths(u, progress.get(), line_width))}
+        </svg>
     }
 }
 

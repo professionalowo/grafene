@@ -1,12 +1,15 @@
 mod geometry;
+mod motion;
 mod svg;
 mod webgpu;
 
-pub use geometry::{Curve, Point, Position, hit};
+pub use geometry::{Curve, Drawing, Point, Position, hit};
+pub use motion::Frame;
 
 use leptos::{prelude::*, task::spawn_local};
-use std::rc::Rc;
-use svg::svg;
+use motion::animate;
+use std::{rc::Rc, sync::Arc};
+use svg::SvgPlot;
 use webgpu::{Gpu, GpuPlot};
 
 #[derive(Clone)]
@@ -37,13 +40,13 @@ pub fn start_renderer() -> RendererSignal {
     renderer
 }
 
-/// The first curve is at the bottom
 #[component]
-pub fn Plot(curves: StoredValue<Box<[Curve]>>, line_width: f32) -> impl IntoView {
+pub fn Plot(drawing: Memo<Arc<Drawing>>, line_width: f32) -> impl IntoView {
     let RendererSignal(renderer) = expect_context();
+    let (update, progress) = animate(drawing);
     move || match renderer.get() {
         Renderer::Starting => ().into_any(),
-        Renderer::WebGpu(gpu) => view! { <GpuPlot gpu curves line_width /> }.into_any(),
-        Renderer::Svg => curves.with_value(|c| svg(c, line_width).into_any()),
+        Renderer::WebGpu(gpu) => view! { <GpuPlot gpu update progress line_width /> }.into_any(),
+        Renderer::Svg => view! { <SvgPlot update progress line_width /> }.into_any(),
     }
 }

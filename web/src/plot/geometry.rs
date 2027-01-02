@@ -1,3 +1,4 @@
+use super::motion::Frame;
 use grafene_shared::{Color, Size};
 use smallvec::SmallVec;
 
@@ -9,12 +10,21 @@ pub struct Point {
     pub floor: f32,
 }
 
+#[derive(Debug, PartialEq)]
 pub struct Curve {
     pub color: Color,
     /// Opacity of the area, 0 draws only the line
     pub fill: f32,
     /// Connected parts, values are missing in between
     pub runs: SmallVec<[Box<[Point]>; 1]>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Drawing {
+    /// The first one is at the bottom
+    pub curves: Box<[Curve]>,
+    /// The positions of the points refer to it
+    pub frame: Frame,
 }
 
 /// Measured from the top left, in CSS pixels or as a share from 0 to 1

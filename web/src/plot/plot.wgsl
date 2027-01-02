@@ -6,6 +6,8 @@ struct View {
     pad: f32,
     // Half the line width
     radius: f32,
+    // How far new points have moved, from 0 to 1
+    progress: f32,
 }
 
 // From 0 to 1, sorted by x within a curve
@@ -15,6 +17,9 @@ struct Point {
     floor: f32,
     // 1 if no line leads here from the point before
     start: u32,
+    // Where a new point begins to move
+    old_y: f32,
+    old_floor: f32,
 }
 
 struct Style {
@@ -46,11 +51,13 @@ fn inset(share: f32, length: f32) -> f32 {
 }
 
 fn top(i: u32) -> vec2f {
-    return vec2f(inset(points[i].x, view.size.x), inset(points[i].y, view.size.y));
+    let y = mix(points[i].old_y, points[i].y, view.progress);
+    return vec2f(inset(points[i].x, view.size.x), inset(y, view.size.y));
 }
 
 fn bottom(i: u32) -> f32 {
-    return inset(points[i].floor, view.size.y);
+    let floor = mix(points[i].old_floor, points[i].floor, view.progress);
+    return inset(floor, view.size.y);
 }
 
 fn first_from(x: f32, style: Style) -> u32 {

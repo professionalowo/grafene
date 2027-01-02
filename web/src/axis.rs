@@ -1,6 +1,8 @@
+use crate::plot::Frame;
 use grafene_shared::{Grid, Panel, Series, format::ticks};
 use itertools::Itertools;
 
+#[derive(PartialEq)]
 pub struct Axis {
     pub ticks: Box<[f64]>,
 }
@@ -13,10 +15,8 @@ impl Axis {
         }
     }
 
-    /// 0 is the bottom, 1 the top
-    pub fn share(&self, value: f64) -> f64 {
-        let (bottom, top) = (self.ticks[0], self.ticks[self.ticks.len() - 1]);
-        (value - bottom) / (top - bottom)
+    pub fn frame(&self, grid: Grid) -> Frame {
+        Frame::new(grid, (self.ticks[0], self.ticks[self.ticks.len() - 1]))
     }
 }
 
@@ -132,11 +132,11 @@ mod tests {
     }
 
     #[test]
-    fn shares() {
+    fn frame_spans_all_ticks() {
         let panel = panel(true, [[Some(60.0), None], [Some(40.0), None]]);
         let axis = Axis::new(&panel, &all(&panel), GRID);
         assert_eq!(*axis.ticks, [0.0, 25.0, 50.0, 75.0, 100.0]);
-        assert_eq!([0.0, 50.0, 100.0].map(|v| axis.share(v)), [0.0, 0.5, 1.0]);
+        assert_eq!(axis.frame(GRID), Frame::new(GRID, (0.0, 100.0)));
     }
 
     #[test]

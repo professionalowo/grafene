@@ -76,6 +76,14 @@ same picture. Axes, legend and tooltip are HTML in `chart.rs`. With WebGPU each
 curve is one triangle over the whole canvas, and the shader finds the points near each pixel itself. The structs in
 `webgpu.rs` and `plot.wgsl` must match. A test checks that and validates the shader with naga.
 
+**Motion.** A refresh keeps the elements, the canvas and the GPU buffers of a panel and only replaces the values, so
+panels must read their data through signals. When time moves on, `plot/motion.rs` lets the new points of a curve rise or
+fall from the last known value. Each point carries both heights and the renderers mix them by `progress`. Bars and gauges
+use the CSS variable `--glide`, which has the same duration and curve.
+
+**Font.** `web/static/geist-mono.woff2` is Geist Mono reduced to Latin characters and the weights 400 to 700. Symbols
+are SVG outlines in `web/src/icons.rs`, because the font does not contain them.
+
 **Colors** are slots, not values: `Color` maps to `--c0` to `--c8` in `web/static/style.css`, which defines them
 for light and dark. The variant order in `shared` is that slot number.
 

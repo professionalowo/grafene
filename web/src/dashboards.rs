@@ -176,7 +176,8 @@ pub fn Dashboards(
     let page = Page {
         boards,
         board,
-        loading,
+        // Notifies only on changes, otherwise every refresh would rebuild all panels
+        loading: Memo::new(move |_| loading.get()),
         refresh,
         view,
     };

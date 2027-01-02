@@ -1,5 +1,6 @@
 use crate::{
     View,
+    icons::{CLOCK, LOGOUT, REFRESH, icon},
     settings::{Select, Setting},
     theme::ThemeSwitch,
     title::{Heading, Page, Title},
@@ -29,22 +30,17 @@ pub fn Header(
         <header>
             <Navigation page selected />
             <div class="choice">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 7v5l3.5 2" />
-                </svg>
+                {icon(CLOCK)}
                 <Select setting=range title="Zeitraum" label="Zeitraum" />
             </div>
             <div class="choice">
                 <button title="Jetzt aktualisieren" aria-label="Jetzt aktualisieren" on:click=move |_| page.refresh.run(())>
-                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.7-2.5M21 20v-5.5h-5.5" />
-                    </svg>
+                    {icon(REFRESH)}
                 </button>
                 <Select setting=interval title="Automatisch aktualisieren" label="Aktualisierung" />
             </div>
             <ThemeSwitch />
-            <button on:click=logout>"Abmelden"</button>
+            <button class="logout" title="Abmelden" aria-label="Abmelden" on:click=logout>{icon(LOGOUT)}</button>
         </header>
     }
 }

@@ -1,3 +1,4 @@
+use crate::icons::{LOCK, LOGO, icon};
 use gloo_net::http::Request;
 use grafene_shared::Login;
 use leptos::{ev, prelude::*, task::spawn_local};
@@ -32,11 +33,14 @@ pub fn LoginForm(done: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoVie
     };
     view! {
         <form class="login" on:submit=submit>
-            <h1>"grafene"</h1>
+            <h1>{icon(LOGO)}"grafene"</h1>
             <label>
                 "Passwort"
-                <input type="password" autocomplete="current-password" autofocus required
-                    on:input=move |e| password.set(event_target_value(&e)) />
+                <span class="field">
+                    {icon(LOCK)}
+                    <input type="password" autocomplete="current-password" autofocus required
+                        on:input=move |e| password.set(event_target_value(&e)) />
+                </span>
             </label>
             {move || error.get().map(|e| view! { <div role="alert">{e}</div> })}
             <button class="primary" disabled=move || busy.get()>"Anmelden"</button>

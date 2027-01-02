@@ -3,6 +3,7 @@ mod chart;
 mod colors;
 mod dashboards;
 mod header;
+mod icons;
 mod login;
 mod panel;
 mod plot;
