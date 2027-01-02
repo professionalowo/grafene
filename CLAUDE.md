@@ -72,8 +72,9 @@ The local development build stays unminified.
 
 **Drawing.** `web/src/plot` draws curves with WebGPU and falls back to SVG if it is unavailable or the device is
 lost. `plot/mod.rs` alone decides which; `webgpu.rs` and `svg.rs` only share `geometry.rs`. Both must produce the
-same picture. Axes, legend and tooltip are HTML in `chart.rs`. The `Instance` struct in `webgpu.rs`, its `LAYOUT`
-and the inputs in `plot.wgsl` must match.
+same picture. Axes, legend and tooltip are HTML in `chart.rs`. With WebGPU each
+curve is one triangle over the whole canvas, and the shader finds the points near each pixel itself. The structs in
+`webgpu.rs` and `plot.wgsl` must match. A test checks that and validates the shader with naga.
 
 **Colors** are slots, not values: `Color` maps to `--c0` to `--c8` in `web/static/style.css`, which defines them
 for light and dark. The variant order in `shared` is that slot number.

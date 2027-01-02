@@ -86,10 +86,6 @@ fn between(run: &[Point], from: f32, to: f32) -> &[Point] {
 }
 
 impl Curve {
-    pub(super) fn pairs(&self) -> impl Iterator<Item = (&Point, &Point)> {
-        self.runs.iter().flat_map(|run| pairs(run))
-    }
-
     fn segments(&self, at: Position, size: Size, reach: f32) -> impl Iterator<Item = Segment> {
         let from = (at.x - reach) / size.width;
         let to = (at.x + reach) / size.width;
@@ -208,7 +204,7 @@ pub(super) mod tests {
             runs: smallvec![Box::from([point])],
             ..flat(0.0, 1.0, 0.0)
         };
-        assert!(curve.pairs().eq([(&point, &point)]));
+        assert!(pairs(&curve.runs[0]).eq([(&point, &point)]));
         assert_eq!(hit(&[curve], at(53.0, 50.0), SIZE), Some(0));
     }
 }

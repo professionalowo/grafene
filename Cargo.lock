@@ -973,6 +973,7 @@ dependencies = [
  "itertools 0.14.0",
  "js-sys",
  "leptos",
+ "naga",
  "serde",
  "serde_json",
  "smallvec 1.16.7",
