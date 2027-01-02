@@ -1,5 +1,5 @@
 [package]
-name = "grafene-minify"
+name = "grafene-bundle"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,5 +9,7 @@ workspace = true
 
 [dependencies]
 thiserror.workspace = true
+anyhow = "1"
 lightningcss = { version = "=1.0.0-alpha.72", default-features = false }
 oxc = { version = "0.165", features = ["codegen", "minifier"] }
+wasm-bindgen-cli-support = "0.2"

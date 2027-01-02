@@ -1,83 +1,21 @@
-use std::{
-    env, fs, io,
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
-
-use lightningcss::{
-    error::{Error as CssError, MinifyErrorKind, PrinterErrorKind},
-    stylesheet::{MinifyOptions, ParserOptions, PrinterOptions, StyleSheet},
-};
+use crate::error::FileError;
+use lightningcss::stylesheet::{MinifyOptions, ParserOptions, PrinterOptions, StyleSheet};
 use oxc::{
     allocator::Allocator,
     codegen::{Codegen, CodegenOptions},
-    diagnostics::OxcDiagnostic,
     minifier::{CompressOptions, MangleOptions, Minifier, MinifierOptions},
     parser::Parser,
     span::SourceType,
 };
-use thiserror::Error;
+use std::{fs, path::Path};
 
-#[derive(Debug, Error)]
-enum MinifyError {
-    #[error("usage: grafene-minify <directory>")]
-    MissingDirectory,
-    #[error("{}: {source}", path.display())]
-    Directory { path: PathBuf, source: io::Error },
-    #[error("{}: {source}", path.display())]
-    File { path: PathBuf, source: FileError },
-}
-
-#[derive(Debug, Error)]
-enum FileError {
-    #[error(transparent)]
-    Io(#[from] io::Error),
-    #[error(transparent)]
-    Js(#[from] OxcDiagnostic),
-    /// Only the message, because the original error borrows from the source
-    #[error("{0}")]
-    CssSyntax(String),
-    #[error(transparent)]
-    CssMinify(#[from] CssError<MinifyErrorKind>),
-    #[error(transparent)]
-    CssPrint(#[from] CssError<PrinterErrorKind>),
-}
-
-fn main() -> ExitCode {
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn run() -> Result<(), MinifyError> {
-    let dir = env::args_os().nth(1).ok_or(MinifyError::MissingDirectory)?;
-    let dir = PathBuf::from(dir);
-    let unreadable = |source| MinifyError::Directory {
-        path: dir.clone(),
-        source,
+/// Leaves files that are neither JavaScript nor CSS as they are
+pub fn minify_file(path: &Path) -> Result<(), FileError> {
+    let minify = match path.extension().and_then(|e| e.to_str()) {
+        Some("js") => js,
+        Some("css") => css,
+        _ => return Ok(()),
     };
-    for entry in fs::read_dir(&dir).map_err(unreadable)? {
-        let path = entry.map_err(unreadable)?.path();
-        let minify = match path.extension().and_then(|e| e.to_str()) {
-            Some("js") => js,
-            Some("css") => css,
-            _ => continue,
-        };
-        if let Err(source) = minify_file(&path, minify) {
-            return Err(MinifyError::File { path, source });
-        }
-    }
-    Ok(())
-}
-
-fn minify_file(
-    path: &Path,
-    minify: fn(&str) -> Result<String, FileError>,
-) -> Result<(), FileError> {
     let source = fs::read_to_string(path)?;
     let minified = minify(&source)?;
     println!(

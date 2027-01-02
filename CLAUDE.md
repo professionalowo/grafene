@@ -21,21 +21,20 @@ grafene is a small Prometheus dashboard, all in Rust: axum on the server, Leptos
 
 ## Commands
 
-`server` is the only default member, so plain `cargo test` or `cargo clippy` skips `shared`, `web` and `minify`.
+`server` is the only default member, so plain `cargo test` or `cargo clippy` skips `shared`, `web` and `bundle`.
 
     cargo fmt
-    cargo clippy -p grafene -p grafene-shared -p grafene-minify --all-targets -- -D warnings
+    cargo clippy -p grafene -p grafene-shared -p grafene-bundle --all-targets -- -D warnings
     cargo clippy -p grafene-web --target wasm32-unknown-unknown -- -D warnings
     cargo clippy -p grafene-web --tests -- -D warnings
-    cargo test -p grafene -p grafene-shared -p grafene-minify
+    cargo test -p grafene -p grafene-shared -p grafene-bundle
     cargo test -p grafene-web                # runs natively, no browser needed
     cargo test -p grafene-web geometry       # only tests whose path contains "geometry"
 
 Set `CARGO_TARGET_DIR=target/web` for the `web` commands to run them in parallel with the others.
 
-Run locally: `README.md` has the steps. The `wasm-bindgen` CLI must match the version in `Cargo.lock`, and
-`grafene.toml` (copied from `grafene.example.toml`, gitignored because it holds the password) needs
-`web_dir = "dist"`. `GRAFENE_CONFIG` points the server at another config file.
+Run locally: `README.md` has the steps. `grafene.toml` (copied from `grafene.example.toml`, gitignored because it holds
+the password) needs `web_dir = "dist"`. `GRAFENE_CONFIG` points the server at another config file.
 
 Image: `docker build -t grafene .`, with `--platform linux/arm64` to cross-build for an ARM server.
 
@@ -72,8 +71,9 @@ every request, so writes go through `spawn_blocking`.
 API routes inside `routes()`, because routes added in `router()` are not protected. Static files are public.
 Sessions live in memory only.
 
-**Minifying.** `minify` is a build tool: the Dockerfile runs it on the JavaScript and CSS before compressing them.
-The local development build stays unminified.
+**Bundling.** `bundle` is a build tool: it compiles `web`, runs `wasm-bindgen` and collects the files, for development
+and for the Dockerfile alike. It uses `wasm-bindgen` as a library, so `Cargo.lock` keeps both halves at the same version.
+With `--release` it also minifies the JavaScript and CSS. The Dockerfile then runs `wasm-opt` and compresses the files.
 
 **Drawing.** `web/src/plot` draws curves with WebGPU and falls back to SVG if it is unavailable or the device is
 lost. `plot/mod.rs` alone decides which; `plot/webgpu` and `svg.rs` only share `geometry.rs` and `motion.rs`. Both must
@@ -93,7 +93,7 @@ The original gives every ligature the width of one character, so the reduced cop
 **Colors** are slots, not values: `Color` maps to `--c0` to `--c8` in `web/static/style.css`, which defines them
 for light and dark. The variant order in `shared` is that slot number.
 
-**Starting.** The build appends `web/start.js` to the generated `grafene_web.js`, so the module imports itself and calls
+**Starting.** `bundle` appends `web/start.js` to the generated `grafene_web.js`, so the module imports itself and calls
 `init`. This saves a request.
 
 **CSP.** `api.rs` sends a strict policy. The only inline script is the one in `index.html` that sets the saved theme
